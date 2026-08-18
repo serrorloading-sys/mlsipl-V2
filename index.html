@@ -1200,6 +1200,7 @@ MO-STNC-32/14,MO-STNC-32/14,UN.FEM STEM 132Â°STD PRO.COA.DIS.RED.S 1`;
                 if(iMat<0 || iQty<0) throw new Error(`System file missing columns! Found Qty Col: ${iQty}, Mat Col: ${iMat}. Please enter column numbers manually in Overrides.`);
 
                 let inv = [];
+                globalInv = inv;
                 let totalSysStockCount = 0;
                 for(let i=1; i<rawSys.length; i++) {
                     let r = rawSys[i];
