@@ -1,0 +1,1520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MLSIPL Validator v75 (Hardcoded Master & PV Mode)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { background-color: #f8fafc; font-family: 'Segoe UI', sans-serif; min-height: 100vh; }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        
+        /* Table Controls */
+        .table-container { overflow: auto; max-height: 600px; position: relative; }
+        th { position: sticky; top: 0; background-color: #e2e8f0; z-index: 20; font-size: 11px; border-right: 1px solid #cbd5e1; user-select: none; }
+        th:hover { background-color: #d1d5db; }
+        
+        /* Resizable Headers */
+        .th-content { display: flex; align-items: center; justify-content: space-between; padding: 12px; cursor: pointer; height: 100%; width: 100%; }
+        .resizer { width: 5px; cursor: col-resize; height: 100%; position: absolute; right: 0; top: 0; bottom: 0; }
+        .resizer:hover { background: #94a3b8; }
+
+        td { font-size: 11px; vertical-align: middle; border-bottom: 1px solid #e2e8f0; }
+        
+        .badge-ok { color: #166534; background: #dcfce7; padding: 2px 8px; border-radius: 12px; font-weight: 800; border: 1px solid #86efac; }
+        .badge-warn { color: #854d0e; background: #fef9c3; padding: 2px 8px; border-radius: 12px; font-weight: 800; border: 1px solid #fde047; }
+        .badge-err { color: #991b1b; background: #fee2e2; padding: 2px 8px; border-radius: 12px; font-weight: 800; border: 1px solid #fca5a5; }
+        
+        .tab-btn { padding: 10px 20px; font-weight: bold; color: #64748b; border-bottom: 3px solid transparent; cursor: pointer; transition: all 0.2s; }
+        .tab-btn:hover { background: #f1f5f9; }
+        .tab-btn.active { color: #2563eb; border-bottom: 3px solid #2563eb; background: #eff6ff; }
+    </style>
+</head>
+<body class="p-4 text-gray-800">
+
+    <div class="max-w-[99%] mx-auto pb-20 fade-in">
+        
+        <div class="bg-white border-l-8 border-indigo-600 rounded shadow-sm px-6 py-4 flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-indigo-900"><i class="fas fa-calculator mr-2"></i>MLSIPL Validator <span class="bg-indigo-100 text-indigo-800 text-xs px-2 py-1 rounded ml-2">v75</span></h1>
+                <p class="text-xs text-gray-500 mt-1">Features: Hardcoded Master Data, Ghost-Row Filtering, True Qty Summing & PV Mode</p>
+            </div>
+
+            <!-- MODE SWITCHER -->
+            <div class="flex items-center gap-2 bg-gray-100 p-1.5 rounded-lg border border-gray-300">
+                <span class="text-xs font-bold text-gray-600 px-2"><i class="fas fa-layer-group mr-1"></i>Mode:</span>
+                <select id="validationMode" onchange="onModeChange()"
+                    class="bg-white text-sm font-bold text-indigo-900 border border-gray-300 rounded px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="consignment">Consignment Mode</option>
+                    <option value="pv">PV Mode (Physical Verification)</option>
+                </select>
+            </div>
+
+            <div class="flex gap-2 items-center">
+                <div id="statusIndicator" class="mr-4 text-xs font-bold text-gray-400"><i class="fas fa-circle text-[8px]"></i> Loading...</div>
+                <button onclick="openConfig()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded text-sm font-bold shadow transition"><i class="fas fa-database mr-1"></i> Master Config</button>
+                <button onclick="location.reload()" class="bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm font-bold hover:bg-gray-300"><i class="fas fa-redo"></i></button>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 text-white p-4 rounded shadow mb-6 border-l-4 border-yellow-400">
+            <h3 class="text-sm font-bold text-yellow-400 mb-2"><i class="fas fa-user-md mr-2"></i>Scanner Doctor</h3>
+            <div class="flex gap-4 items-center mb-3">
+                <input type="text" id="testInput" placeholder="Paste scan string here..." class="flex-1 bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-yellow-400">
+                <button onclick="runDoctor()" class="bg-yellow-500 hover:bg-yellow-600 text-black px-4 py-2 rounded text-sm font-bold">Diagnose</button>
+            </div>
+            <div id="doctorRes" class="text-xs font-mono hidden grid grid-cols-6 gap-2 bg-gray-900 p-2 rounded"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-5 rounded shadow border-t-4 border-blue-500 relative">
+                <label class="font-bold text-blue-900 text-sm mb-2 block">1. Scan File (Excel)</label>
+                <input type="file" id="fileScan" class="w-full text-xs mb-2"/>
+                <div class="flex justify-between items-center text-[10px] text-gray-500 mt-2 bg-blue-50 p-2 rounded">
+                    <div class="grid grid-cols-2 gap-2">
+                        <span>String Col (A=0): <input type="number" id="colScan" value="0" class="w-8 border text-center font-bold"></span>
+                        <span>Cond Col (B=1): <input type="number" id="colCond" value="1" class="w-8 border text-center font-bold"></span>
+                    </div>
+                    <div class="flex items-center">
+                        <input type="checkbox" id="chkScanHeader" class="mr-1" checked> <label for="chkScanHeader" class="font-bold cursor-pointer">Has Header?</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded shadow border-t-4 border-green-500 relative">
+                <label class="font-bold text-green-900 text-sm mb-2 block">2. System Stock (Excel)</label>
+                <input type="file" id="fileSys" class="w-full text-xs mb-2"/>
+                <div class="text-[10px] text-gray-500 mt-2 bg-green-50 p-2 rounded">
+                    <div class="mb-1"><b>Fields:</b> Mat, Batch, Stock/Qty, Plant, Customer</div>
+                    <div class="grid grid-cols-4 gap-2 border-t border-green-200 pt-1.5 mt-1">
+                        <span>Ovr Qty Col: <input type="number" id="colQtyOverride" placeholder="Auto" class="w-10 border text-center font-bold"></span>
+                        <span>Ovr Mat Col: <input type="number" id="colMatOverride" placeholder="Auto" class="w-10 border text-center font-bold"></span>
+                        <span>Ovr Batch Col: <input type="number" id="colBatchOverride" placeholder="Auto" class="w-10 border text-center font-bold"></span>
+                        <span>Ovr Plant Col: <input type="number" id="colPlantOverride" placeholder="Auto" class="w-10 border text-center font-bold"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <button onclick="runMLSIPL()" id="btnRun" class="w-full bg-indigo-700 hover:bg-indigo-800 text-white py-3 rounded shadow-lg font-bold text-lg mb-8 transition transform active:scale-[0.99]">
+            START RECONCILIATION
+        </button>
+
+        <div id="dashboard" class="hidden space-y-6">
+            
+            <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                <div class="bg-white p-3 rounded shadow border-l-4 border-blue-600">
+                    <div class="text-[9px] text-gray-500 font-bold uppercase">Total System Stock</div>
+                    <div class="text-xl font-bold text-gray-800" id="k-sap">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-gray-500">
+                    <div class="text-[9px] text-gray-500 font-bold uppercase">Total Scanned</div>
+                    <div class="text-xl font-bold text-gray-800" id="k-scan">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-green-600">
+                    <div class="text-[9px] text-green-600 font-bold uppercase">Matched (Consumed)</div>
+                    <div class="text-xl font-bold text-green-700" id="k-match">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-yellow-500">
+                    <div class="text-[9px] text-yellow-600 font-bold uppercase">Batch Mismatch</div>
+                    <div class="text-xl font-bold text-yellow-700" id="k-swap">0</div>
+                </div>
+                
+                <!-- PV MODE DEDUCTED KPI CARD -->
+                <div id="kpi-pv-card" class="hidden bg-red-50 p-3 rounded shadow border-l-4 border-red-700">
+                    <div class="text-[9px] text-red-800 font-bold uppercase">PV Stock Deducted</div>
+                    <div class="text-xl font-bold text-red-900" id="k-pv-deducted">0</div>
+                </div>
+
+                <div class="bg-white p-3 rounded shadow border-l-4 border-purple-600">
+                    <div class="text-[9px] text-purple-600 font-bold uppercase">Remaining Stock</div>
+                    <div class="text-xl font-bold text-purple-700" id="k-remain">0</div>
+                </div>
+                
+                <div class="bg-white p-3 rounded shadow border-l-4 border-green-400">
+                    <div class="text-[9px] text-green-600 font-bold uppercase">Good Cond</div>
+                    <div class="text-xl font-bold text-green-600" id="k-good">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-red-400">
+                    <div class="text-[9px] text-red-600 font-bold uppercase">Damage</div>
+                    <div class="text-xl font-bold text-red-600" id="k-dmg">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-orange-400">
+                    <div class="text-[9px] text-orange-600 font-bold uppercase">Expiry/Near</div>
+                    <div class="text-xl font-bold text-orange-600" id="k-exp">0</div>
+                </div>
+                <div class="bg-white p-3 rounded shadow border-l-4 border-red-700 col-span-2">
+                    <div class="text-[9px] text-red-800 font-bold uppercase">Variance</div>
+                    <div class="text-xl font-bold text-red-800" id="k-var">0</div>
+                </div>
+            </div>
+
+            <div class="bg-white p-3 rounded shadow flex justify-between items-center">
+                <div class="relative w-full md:w-1/3">
+                    <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
+                    <input type="text" id="searchBox" onkeyup="filterTable()" placeholder="Search Material, Batch, Plant..." class="w-full border rounded pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <button onclick="exportData()" class="bg-green-600 text-white px-6 py-2 rounded font-bold hover:bg-green-700 text-sm"><i class="fas fa-file-excel mr-2"></i> Export Excel</button>
+            </div>
+
+            <div class="bg-white rounded shadow overflow-hidden border">
+                <div class="table-container">
+                    <table class="w-full text-left" id="mainTable">
+                        <thead class="bg-gray-100 text-gray-700 font-bold uppercase text-[10px]">
+                            <tr>
+                                <th class="w-10 bg-gray-50 text-center">SN#</th>
+                                <th class="w-20"><div class="th-content" onclick="sortTable(0)">Status <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="w-16"><div class="th-content" onclick="sortTable(1)">Cond <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="w-24 bg-gray-200"><div class="th-content" onclick="sortTable(2)">Plant <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="w-32"><div class="th-content" onclick="sortTable(3)">Raw Scan <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="text-blue-700"><div class="th-content" onclick="sortTable(4)">Scan Code <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="text-green-700"><div class="th-content" onclick="sortTable(5)">SAP Code <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="w-32"><div class="th-content" onclick="sortTable(6)">Desc <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="bg-blue-50"><div class="th-content" onclick="sortTable(7)">Phy Batch <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th class="bg-green-50"><div class="th-content" onclick="sortTable(8)">Sys Batch <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th><div class="th-content" onclick="sortTable(9)">Cust Code <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th><div class="th-content" onclick="sortTable(10)">Cust Name <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th><div class="th-content" onclick="sortTable(11)">Mfg <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th><div class="th-content" onclick="sortTable(12)">Exp <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                                <th><div class="th-content" onclick="sortTable(13)">Remarks <i class="fas fa-sort ml-1"></i></div><div class="resizer"></div></th>
+                            </tr>
+                        </thead>
+                        <tbody id="resBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="configModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center backdrop-blur-sm">
+            <div class="bg-white w-11/12 md:w-3/4 h-[90vh] rounded-lg shadow-2xl flex flex-col overflow-hidden">
+                <div class="bg-gray-800 text-white p-4 flex justify-between items-center">
+                    <h2 class="font-bold text-lg"><i class="fas fa-sliders-h mr-2"></i>Master Configuration</h2>
+                    <button onclick="document.getElementById('configModal').classList.add('hidden')" class="hover:text-gray-300"><i class="fas fa-times text-xl"></i></button>
+                </div>
+                
+                <div class="flex border-b bg-gray-50 overflow-x-auto">
+                    <div class="tab-btn active" onclick="switchTab('tabMat')">1. Materials</div>
+                    <div class="tab-btn" onclick="switchTab('tabCust')">2. Customers</div>
+                    <div class="tab-btn" onclick="switchTab('tabRules')">3. Rules</div>
+                    <div class="tab-btn" onclick="switchTab('tabAdv')">4. Logic & Qty</div>
+                    <div class="tab-btn" onclick="switchTab('tabMsg')">5. Remarks</div>
+                </div>
+                
+                <div class="flex-1 p-6 overflow-y-auto bg-white">
+                    <div id="tabMat" class="tab-content h-full">
+                        <label class="block text-sm font-bold mb-2 text-gray-700">ScanCode, SAPCode, Description (CSV) - Hardcoded Default Loaded</label>
+                        <textarea id="txtMaster" class="w-full h-full border p-3 text-xs font-mono bg-gray-50 rounded focus:outline-none focus:border-indigo-500"></textarea>
+                    </div>
+                    
+                    <div id="tabCust" class="tab-content hidden h-full">
+                        <label class="block text-sm font-bold mb-2 text-gray-700">CustomerCode, CustomerName (CSV)</label>
+                        <textarea id="txtCust" class="w-full h-full border p-3 text-xs font-mono bg-gray-50 rounded focus:outline-none focus:border-indigo-500"></textarea>
+                    </div>
+                    
+                    <div id="tabRules" class="tab-content hidden h-full">
+                        <label class="block text-sm font-bold mb-2 text-gray-700">Parsing Rules (All Restored)</label>
+                        <textarea id="txtRules" class="w-full h-full border p-3 text-xs font-mono bg-blue-50 rounded focus:outline-none focus:border-indigo-500">
+# Short Codes
+20,0,11,11,9,0,0,0,0
+22,0,13,13,9,0,0,0,0
+
+# GS1 Style Long Codes (All 20+ Lengths Included)
+55,37,10,27,10,19,6,9,6
+56,38,10,27,11,19,6,9,6
+57,46,11,18,9,29,6,37,6
+58,40,12,29,11,0,0,0,0
+59,40,12,29,11,0,0,0,0
+60,47,11,33,14,0,0,0,0
+61,43,14,31,12,0,0,0,0
+62,40,11,31,9,0,0,0,0
+64,44,11,31,13,0,0,0,0
+65,43,10,30,13,0,0,0,0
+66,44,11,31,13,0,0,0,0
+67,45,12,32,13,0,0,0,0
+68,46,13,33,13,0,0,0,0
+69,46,10,32,14,0,0,0,0
+70,47,11,33,14,0,0,0,0
+71,48,11,33,15,0,0,0,0
+</textarea>
+                    </div>
+
+                    <div id="tabAdv" class="tab-content hidden h-full space-y-6">
+                        <div>
+                            <label class="block text-sm font-bold mb-2 text-gray-700">Expiry Logic Settings</label>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="text-xs text-gray-500">Near Expiry (Months)</label>
+                                    <input type="number" id="txtNearExp" class="w-full border p-2 text-sm rounded" value="6">
+                                </div>
+                                <div>
+                                    <label class="text-xs text-gray-500">Short Expiry (Months)</label>
+                                    <input type="number" id="txtShortExp" class="w-full border p-2 text-sm rounded" value="3">
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold mb-2 text-gray-700">Quantity Column Headers (Keywords)</label>
+                            <div class="text-[10px] text-gray-500 mb-1">Tool will look for these words to find Qty column (comma separated)</div>
+                            <input type="text" id="txtQtyKeys" class="w-full border p-2 text-sm rounded bg-gray-50" value="stock, qty, quantity, unrestricted, count, menge">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold mb-2 text-gray-700">Plant Consumption Priority</label>
+                            <div class="text-[10px] text-gray-500 mb-1">Order of plants to consume stock from (e.g., 1001, 2002). If empty, auto-selects.</div>
+                            <input type="text" id="txtPlantPrio" class="w-full border p-2 text-sm rounded bg-gray-50" placeholder="P101, P102, P103">
+                        </div>
+                    </div>
+                    
+                    <div id="tabMsg" class="tab-content hidden h-full">
+                        <label class="block text-sm font-bold mb-2 text-gray-700">Custom Remarks</label>
+                        <textarea id="txtMsg" class="w-full h-full border p-3 text-xs font-mono bg-gray-50 rounded focus:outline-none focus:border-indigo-500"></textarea>
+                    </div>
+                </div>
+                
+                <div class="p-4 border-t text-right bg-gray-100 flex justify-end gap-3">
+                    <button onclick="document.getElementById('configModal').classList.add('hidden')" class="px-4 py-2 text-gray-600 font-bold hover:bg-gray-200 rounded">Cancel</button>
+                    <button onclick="saveConfig()" class="bg-indigo-600 text-white px-6 py-2 rounded font-bold shadow hover:bg-indigo-700">Save Everything</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- HARDCODED PERMANENT MATERIAL MASTER CSV ---
+        const DEFAULT_HARDCODED_MASTER = `ALCRXA109-K,FGALCRA109,TIBIAL LINER CR A1 09 AP
+ALCRXA111-K,FGALCRA111,TIBIAL LINER CR A1 11 AP
+ALCRXA114-K,FGALCRA114,TIBIAL LINER CR A1 14 AP
+ALCRXA117-K,FGALCRA117,TIBIAL LINER CR A1 17 AP
+ALCRXB209-K,FGALCRB209,TIBIAL LINER CR B2 09 AP
+ALCRXB211-K,FGALCRB211,TIBIAL LINER CR B2 11 AP
+ALCRXB214-K,FGALCRB214,TIBIAL LINER CR B2 14 AP
+ALCRXB217-K,FGALCRB217,TIBIAL LINER CR B2 17 AP
+ALCRXC209-K,FGALCRC209,TIBIAL LINER CR C2 09 AP
+ALCRXC211-K,FGALCRC211,TIBIAL LINER CR C2 11 AP
+ALCRXC214-K,FGALCRC214,TIBIAL LINER CR C2 14 AP
+ALCRXC217-K,FGALCRC217,TIBIAL LINER CR C2 17 AP
+ALCRXC309-K,FGALCRC309,TIBIAL LINER CR C3 09 AP
+ALCRXC311-K,FGALCRC311,TIBIAL LINER CR C3 11 AP
+ALCRXC314-K,FGALCRC314,TIBIAL LINER CR C3 14 AP
+ALCRXC317-K,FGALCRC317,TIBIAL LINER CR C3 17 AP
+ALCRXD209-K,FGALCRD209,TIBIAL LINER CR D2 09 AP
+ALCRXD211-K,FGALCRD211,TIBIAL LINER CR D2 11 AP
+ALCRXD214-K,FGALCRD214,TIBIAL LINER CR D2 14 AP
+ALCRXD217-K,FGALCRD217,TIBIAL LINER CR D2 17 AP
+ALCRXD309-K,FGALCRD309,TIBIAL LINER CR D3 09 AP
+ALCRXD311-K,FGALCRD311,TIBIAL LINER CR D3 11 AP
+ALCRXD314-K,FGALCRD314,TIBIAL LINER CR D3 14 AP
+ALCRXD317-K,FGALCRD317,TIBIAL LINER CR D3 17 AP
+ALCRXD409-K,FGALCRD409,TIBIAL LINER CR D4 09 AP
+ALCRXD411-K,FGALCRD411,TIBIAL LINER CR D4 11 AP
+ALCRXD414-K,FGALCRD414,TIBIAL LINER CR D4 14 AP
+ALCRXD417-K,FGALCRD417,TIBIAL LINER CR D4 17 AP
+ALCRXE409-K,FGALCRE409,TIBIAL LINER CR E4 09 AP
+ALCRXE411-K,FGALCRE411,TIBIAL LINER CR E4 11 AP
+ALCRXE414-K,FGALCRE414,TIBIAL LINER CR E4 14 AP
+ALCRXE417-K,FGALCRE417,TIBIAL LINER CR E4 17 AP
+ALCRXE509-K,FGALCRE509,TIBIAL LINER CR E5 09 AP
+ALCRXE511-K,FGALCRE511,TIBIAL LINER CR E5 11 AP
+ALCRXE514-K,FGALCRE514,TIBIAL LINER CR E5 14 AP
+ALCRXE517-K,FGALCRE517,TIBIAL LINER CR E5 17 AP
+ALCRXF509-K,FGALCRF509,TIBIAL LINER CR F5 09 AP
+ALCRXF511-K,FGALCRF511,TIBIAL LINER CR F5 11 AP
+ALCRXF514-K,FGALCRF514,TIBIAL LINER CR F5 14 AP
+ALCRXF517-K,FGALCRF517,TIBIAL LINER CR F5 17 AP
+ALCRXG709-K,FGALCRG709,TIBIAL LINER CR G7 09 AP
+ALCRXG711-K,FGALCRG711,TIBIAL LINER CR G7 11 AP
+ALCRXG714-K,FGALCRG714,TIBIAL LINER CR G7 14 AP
+ALCRXG717-K,FGALCRG717,TIBIAL LINER CR G7 17 AP
+ALPSXA109-K,FGALPSA109,TIBIAL LINER PS A1 09 AP
+ALPSXA111-K,FGALPSA111,TIBIAL LINER PS A1 11 AP
+ALPSXA114-K,FGALPSA114,TIBIAL LINER PS A1 14 AP
+ALPSXA117-K,FGALPSA117,TIBIAL LINER PS A1 17 AP
+ALPSXB209-K,FGALPSB209,TIBIAL LINER PS B2 09 AP
+MLPSXB209-K,FGALPSB209,TIBIAL LINER PS B2 09 AP
+ALPSXB211-K,FGALPSB211,TIBIAL LINER PS B2 11 AP
+ALPSXB214-K,FGALPSB214,TIBIAL LINER PS B2 14 AP
+MLPSXB214-K,FGALPSB214,TIBIAL LINER PS B2 14 AP
+ALPSXB217-K,FGALPSB217,TIBIAL LINER PS B2 17 AP
+ALPSXC209-K,FGALPSC209,TIBIAL LINER PS C2 09 AP
+ALPSXC211-K,FGALPSC211,TIBIAL LINER PS C2 11 AP
+ALPSXC214-K,FGALPSC214,TIBIAL LINER PS C2 14 AP
+ALPSXC217-K,FGALPSC217,TIBIAL LINER PS C2 17 AP
+ALPSXC309-K,FGALPSC309,TIBIAL LINER PS C3 09 AP
+ALPSXC311-K,FGALPSC311,TIBIAL LINER PS C3 11 AP
+ALPSXC314-K,FGALPSC314,TIBIAL LINER PS C3 14 AP
+ALPSXC317-K,FGALPSC317,TIBIAL LINER PS C3 17 AP
+ALPSXD209-K,FGALPSD209,TIBIAL LINER PS D2 09 AP
+ALPSXD211-K,FGALPSD211,TIBIAL LINER PS D2 11 AP
+ALPSXD214-K,FGALPSD214,TIBIAL LINER PS D2 14 AP
+ALPSXD217-K,FGALPSD217,TIBIAL LINER PS D2 17 AP
+ALPSXD309-K,FGALPSD309,TIBIAL LINER PS D3 09 AP
+ALPSXD311-K,FGALPSD311,TIBIAL LINER PS D3 11 AP
+ALPSXD314-K,FGALPSD314,TIBIAL LINER PS D3 14 AP
+ALPSXD317-K,FGALPSD317,TIBIAL LINER PS D3 17 AP
+ALPSXD409-K,FGALPSD409,TIBIAL LINER PS D4 09 AP
+ALPSXD411-K,FGALPSD411,TIBIAL LINER PS D4 11 AP
+MLPSXD411-K,FGALPSD411,TIBIAL LINER PS D4 11 AP
+ALPSXD414-K,FGALPSD414,TIBIAL LINER PS D4 14 AP
+ALPSXD417-K,FGALPSD417,TIBIAL LINER PS D4 17 AP
+ALPSXE309-K,FGALPSE309,TIBIAL LINER PS E3 ALLPOLY 09mm
+ALPSXE409-K,FGALPSE409,TIBIAL LINER PS E4 09 AP
+ALPSXE411-K,FGALPSE411,TIBIAL LINER PS E4 11 AP
+ALPSXE414-K,FGALPSE414,TIBIAL LINER PS E4 14 AP
+ALPSXE417-K,FGALPSE417,TIBIAL LINER PS E4 17 AP
+ALPSXE509-K,FGALPSE509,TIBIAL LINER PS E5 09 AP
+ALPSXE511-K,FGALPSE511,TIBIAL LINER PS E5 11 AP
+ALPSXE514-K,FGALPSE514,TIBIAL LINER PS E5 14 AP
+ALPSXE517-K,FGALPSE517,TIBIAL LINER PS E5 17 AP
+ALPSXF509-K,FGALPSF509,TIBIAL LINER PS F5 09 AP
+ALPSXF511-K,FGALPSF511,TIBIAL LINER PS F5 11 AP
+ALPSXF514-K,FGALPSF514,TIBIAL LINER PS F5 14 AP
+ALPSXF517-K,FGALPSF517,TIBIAL LINER PS F5 17 AP
+ALPSXG709-K,FGALPSG709,TIBIAL LINER PS G7 09 AP
+ALPSXG711-K,FGALPSG711,TIBIAL LINER PS G7 11 AP
+ALPSXG714-K,FGALPSG714,TIBIAL LINER PS G7 14 AP
+ALPSXG717-K,FGALPSG717,TIBIAL LINER PS G7 17 AP
+ALPSXH709-K,FGALPSH709,TIBIAL LINER PS H7 09 AP
+ALPSXH711-K,FGALPSH711,TIBIAL LINER PS H7 11 AP
+ALPSXH714-K,FGALPSH714,TIBIAL LINER PS H7 14 AP
+ALPSXH717-K,FGALPSH717,TIBIAL LINER PS H7 17 AP
+MLCRXA109-K,FGMLCRA109,TIBIAL LINER CR A1 09 MB
+MLCRXA111-K,FGMLCRA111,TIBIAL LINER CR A1 11 MB
+MLCRXA114-K,FGMLCRA114,TIBIAL LINER CR A1 14 MB
+MLCRXA117-K,FGMLCRA117,TIBIAL LINER CR A1 17 MB
+MLCRXB109-K,FGMLCRB109,TIBIAL LINER CR B1 09 MB
+MLCRXB111-K,FGMLCRB111,TIBIAL LINER CR B1 11 MB
+MLCRXB114-K,FGMLCRB114,TIBIAL LINER CR B1 14 MB
+MLCRXB117-K,FGMLCRB117,TIBIAL LINER CR B1 17 MB
+MLCRXC109-K,FGMLCRC109,TIBIAL LINER CR C1 09 MB
+MLCRXC111-K,FGMLCRC111,TIBIAL LINER CR C1 11 MB
+MLCRXC114-K,FGMLCRC114,TIBIAL LINER CR C1 14 MB
+MLCRXC117-K,FGMLCRC117,TIBIAL LINER CR C1 17 MB
+MLCRXC309-K,FGMLCRC309,TIBIAL LINER CR C3 09 MB
+MLCRXC311-K,FGMLCRC311,TIBIAL LINER CR C3 11 MB
+MLCRXC314-K,FGMLCRC314,TIBIAL LINER CR C3 14 MB
+MLCRXC317-K,FGMLCRC317,TIBIAL LINER CR C3 17 MB
+MLCRXD109-K,FGMLCRD109,TIBIAL LINER CR D1 09 MB
+MLCRXD111-K,FGMLCRD111,TIBIAL LINER CR D1 11 MB
+MLCRXD114-K,FGMLCRD114,TIBIAL LINER CR D1 14 MB
+MLCRXD117-K,FGMLCRD117,TIBIAL LINER CR D1 17 MB
+MLCRXD309-K,FGMLCRD309,TIBIAL LINER CR D3 09 MB
+MLCRXD311-K,FGMLCRD311,TIBIAL LINER CR D3 11 MB
+MLCRXD314-K,FGMLCRD314,TIBIAL LINER CR D3 14 MB
+MLCRXD317-K,FGMLCRD317,TIBIAL LINER CR D3 17 MB
+MLCRXE309-K,FGMLCRE309,TIBIAL LINER CR E3 09 MB
+MLCRXE311-K,FGMLCRE311,TIBIAL LINER CR E3 11 MB
+MLCRXE314-K,FGMLCRE314,TIBIAL LINER CR E3 14 MB
+MLCRXE317-K,FGMLCRE317,TIBIAL LINER CR E3 17 MB
+MLCRXE509-K,FGMLCRE509,TIBIAL LINER CR E5 09 MB
+MLCRXE511-K,FGMLCRE511,TIBIAL LINER CR E5 11 MB
+MLCRXE514-K,FGMLCRE514,TIBIAL LINER CR E5 14 MB
+MLCRXE517-K,FGMLCRE517,TIBIAL LINER CR E5 17 MB
+MLCRXF309-K,FGMLCRF309,TIBIAL LINER CR F3 09 MB
+MLCRXF311-K,FGMLCRF311,TIBIAL LINER CR F3 11 MB
+MLCRXF314-K,FGMLCRF314,TIBIAL LINER CR F3 14 MB
+MLCRXF317-K,FGMLCRF317,TIBIAL LINER CR F3 17 MB
+MLCRXF509-K,FGMLCRF509,TIBIAL LINER CR F5 09 MB
+MLCRXF511-K,FGMLCRF511,TIBIAL LINER CR F5 11 MB
+MLCRXF514-K,FGMLCRF514,TIBIAL LINER CR F5 14 MB
+MLCRXF517-K,FGMLCRF517,TIBIAL LINER CR F5 17 MB
+MLCRXF709-K,FGMLCRF709,TIBIAL LINER CR F7-8 09MM
+MLCRXF711-K,FGMLCRF711,TIBIAL LINER CR F7-8 11MM
+MLCRXF714-K,FGMLCRF714,TIBIAL LINER CR F7-8 14MM
+MLCRXF717-K,FGMLCRF717,TIBIAL LINER CR F7-8 17MM
+MLCRXG509-K,FGMLCRG509,TIBIAL LINER CR G5 09 MB
+MLCRXG511-K,FGMLCRG511,TIBIAL LINER CR G5 11 MB
+MLCRXG514-K,FGMLCRG514,TIBIAL LINER CR G5 14 MB
+MLCRXG517-K,FGMLCRG517,TIBIAL LINER CR G5 17 MB
+MLCRXG709-K,FGMLCRG709,TIBIAL LINER CR G7 09 MB
+MLCRXG711-K,FGMLCRG711,TIBIAL LINER CR G7 11 MB
+MLCRXG714-K,FGMLCRG714,TIBIAL LINER CR G7 14 MB
+MLCRXG717-K,FGMLCRG717,TIBIAL LINER CR G7 17 MB
+MLCRXH709-K,FGMLCRH709,TIBIAL LINER CR H7 09 MB
+MLCRXH711-K,FGMLCRH711,TIBIAL LINER CR H7 11 MB
+MLCRXH714-K,FGMLCRH714,TIBIAL LINER CR H7 14 MB
+MLCRXH717-K,FGMLCRH717,TIBIAL LINER CR H7 17 MB
+MLPSXA109-K,FGMLPSA109,TIBIAL LINER PS A1 09 MB
+MLPSXA110-K,FGMLPSA110,TIBIAL LINER PS A1-2 METALBACKED 10mm
+MLPSXA111-K,FGMLPSA111,TIBIAL LINER PS A1 11 MB
+MLPSXA112-K,FGMLPSA112,TIBIAL LINER PS A1 12 MB
+MLPSXA114-K,FGMLPSA114,TIBIAL LINER PS A1 14 MB
+MLPSXA117-K,FGMLPSA117,TIBIAL LINER PS A1 17 MB
+MLPSXB109-K,FGMLPSB109,TIBIAL LINER PS B1 09 MB
+MLPSXB110-K,FGMLPSB110,TIBIAL LINER PS B1-2 METALBACKED 10mm
+MLPSXB111-K,FGMLPSB111,TIBIAL LINER PS B1 11 MB
+MLPSXB112-K,FGMLPSB112,TIBIAL LINER PS B1 12 MB
+MLPSXB114-K,FGMLPSB114,TIBIAL LINER PS B1 14 MB
+MLPSXB117-K,FGMLPSB117,TIBIAL LINER PS B1 17 MB
+MLPSXC109-K,FGMLPSC109,TIBIAL LINER PS C1 09 MB
+MLPSXC110-K,FGMLPSC110,TIBIAL LINER PS C1-2 METALBACKED 10mm
+MLPSXC111-K,FGMLPSC111,TIBIAL LINER PS C1 11 MB
+MLPSXC112-K,FGMLPSC112,TIBIAL LINER PS C1 12 MB
+MLPSXC114-K,FGMLPSC114,TIBIAL LINER PS C1 14 MB
+MLPSXC117-K,FGMLPSC117,TIBIAL LINER PS C1 17 MB
+MLPSXC309-K,FGMLPSC309,TIBIAL LINER PS C3 09 MB
+MLPSXC310-K,FGMLPSC310,TIBIAL LINER PS C3-4 METALBACKED 10mm
+MLPSXC311-K,FGMLPSC311,TIBIAL LINER PS C3 11 MB
+MLPSXC312-K,FGMLPSC312,TIBIAL LINER PS C3 12 MB
+MLPSXC314-K,FGMLPSC314,TIBIAL LINER PS C3 14 MB
+MLPSXC317-K,FGMLPSC317,TIBIAL LINER PS C3 17 MB
+MLPSXD109-K,FGMLPSD109,TIBIAL LINER PS D1 09 MB
+MLPSXD110-K,FGMLPSD110,TIBIAL LINER PS D1-2 METALBACKED 10mm
+MLPSXD111-K,FGMLPSD111,TIBIAL LINER PS D1 11 MB
+MLPSXD112-K,FGMLPSD112,TIBIAL LINER PS D1 12 MB
+MLPSXD114-K,FGMLPSD114,TIBIAL LINER PS D1 14 MB
+MLPSXD117-K,FGMLPSD117,TIBIAL LINER PS D1 17 MB
+MLPSXD309-K,FGMLPSD309,TIBIAL LINER PS D3 09 MB
+MLPSXD310-K,FGMLPSD310,TIBIAL LINER PS D3-4 METALBACKED 10mm
+MLPSXD311-K,FGMLPSD311,TIBIAL LINER PS D3 11 MB
+MLPSXD312-K,FGMLPSD312,TIBIAL LINER PS D3 12 MB
+MLPSXD314-K,FGMLPSD314,TIBIAL LINER PS D3 14 MB
+MLPSXD317-K,FGMLPSD317,TIBIAL LINER PS D3 17 MB
+MLPSXE309-K,FGMLPSE309,TIBIAL LINER PS E3 09 MB
+MLPSXE310-K,FGMLPSE310,TIBIAL LINER PS E3-4 METALBACKED 10mm
+MLPSXE311-K,FGMLPSE311,TIBIAL LINER PS E3 11 MB
+MLPSXE312-K,FGMLPSE312,TIBIAL LINER PS E3 12 MB
+MLPSXE314-K,FGMLPSE314,TIBIAL LINER PS E3 14 MB
+MLPSXE317-K,FGMLPSE317,TIBIAL LINER PS E3 17 MB
+MLPSXE509-K,FGMLPSE509,TIBIAL LINER PS E5 09 MB
+MLPSXE510-K,FGMLPSE510,TIBIAL LINER PS E5-6 METALBACKED 10mm
+MLPSXE511-K,FGMLPSE511,TIBIAL LINER PS E5 11 MB
+MLPSXE512-K,FGMLPSE512,TIBIAL LINER PS E5 12 MB
+MLPSXE514-K,FGMLPSE514,TIBIAL LINER PS E5 14 MB
+MLPSXE517-K,FGMLPSE517,TIBIAL LINER PS E5 17 MB
+MLPSXF309-K,FGMLPSF309,TIBIAL LINER PS F3 09 MB
+MLPSXF310-K,FGMLPSF310,TIBIAL LINER PS F3-4 METALBACKED 10mm
+MLPSXF311-K,FGMLPSF311,TIBIAL LINER PS F3 11 MB
+MLPSXF312-K,FGMLPSF312,TIBIAL LINER PS F3 12 MB
+MLPSXF314-K,FGMLPSF314,TIBIAL LINER PS F3 14 MB
+MLPSXF317-K,FGMLPSF317,TIBIAL LINER PS F3 17 MB
+MLPSXF509-K,FGMLPSF509,TIBIAL LINER PS F5 09 MB
+MLPSXF510-K,FGMLPSF510,TIBIAL LINER PS F5-6 METALBACKED 10mm
+MLPSXF511-K,FGMLPSF511,TIBIAL LINER PS F5 11 MB
+MLPSXF512-K,FGMLPSF512,TIBIAL LINER PS F5 12 MB
+MLPSXF514-K,FGMLPSF514,TIBIAL LINER PS F5 14 MB
+MLPSXF517-K,FGMLPSF517,TIBIAL LINER PS F5 17 MB
+MLPSXF709-K,FGMLPSF709,TIBIAL LINER PS F7 09 MB
+MLPSXF710-K,FGMLPSF710,TIBIAL LINER PS F7-8 METALBACKED 10mm
+MLPSXF711-K,FGMLPSF711,TIBIAL LINER PS F7 11 MB
+MLPSXF712-K,FGMLPSF712,TIBIAL LINER PS F7 12 MB
+MLPSXF714-K,FGMLPSF714,TIBIAL LINER PS F7 14 MB
+MLPSXF717-K,FGMLPSF717,TIBIAL LINER PS F7 17 MB
+MLPSXG509-K,FGMLPSG509,TIBIAL LINER PS G5 09 MB
+MLPSXG510-K,FGMLPSG510,TIBIAL LINER PS G5-6 METALBACKED 10mm
+MLPSXG511-K,FGMLPSG511,TIBIAL LINER PS G5 11 MB
+MLPSXG512-K,FGMLPSG512,TIBIAL LINER PS G5 12 MB
+MLPSXG514-K,FGMLPSG514,TIBIAL LINER PS G5 14 MB
+MLPSXG517-K,FGMLPSG517,TIBIAL LINER PS G5 17 MB
+ALPSXG517-K,FGMLPSG517,TIBIAL LINER PS G5 17 MB
+MLPSXG709-K,FGMLPSG709,TIBIAL LINER PS G7 09 MB
+MLPSXG710-K,FGMLPSG710,TIBIAL LINER PS G7-8 METALBACKED 10mm
+MLPSXG711-K,FGMLPSG711,TIBIAL LINER PS G7 11 MB
+MLPSXG712-K,FGMLPSG712,TIBIAL LINER PS G7 12 MB
+MLPSXG714-K,FGMLPSG714,TIBIAL LINER PS G7 14 MB
+MLPSXG717-K,FGMLPSG717,TIBIAL LINER PS G7 17 MB
+MLPSXH709-K,FGMLPSH709,TIBIAL LINER PS H7 09 MB
+MLPSXH711-K,FGMLPSH711,TIBIAL LINER PS H7 11 MB
+MLPSXH714-K,FGMLPSH714,TIBIAL LINER PS H7 14 MB
+MLPSXH717-K,FGMLPSH717,TIBIAL LINER PS H7 17 MB
+MLUCXB109-K,FGMLUCB109,Tibial Liner Size B1-2, UC 9MM
+MLUCXB110-K,FGMLUCB110,Tibial Liner Size B1-2, UC 10MM
+MLUCXB111-K,FGMLUCB111,Tibial Liner Size B1-2, UC 11MM
+MLUCXB112-K,FGMLUCB112,Tibial Liner Size B1-2, UC 12MM
+MLUCXB114-K,FGMLUCB114,Tibial Liner Size B1-2, UC 14MM
+MLUCXB117-K,FGMLUCB117,Tibial Liner Size B1-2, UC 17MM
+MLUCXC109-K,FGMLUCC109,Tibial Liner Size C1-2, UC 9MM
+MLUCXC111-K,FGMLUCC111,Tibial Liner Size C1-2, UC 11MM
+MLUCXC112-K,FGMLUCC112,Tibial Liner Size C1-2, UC 12MM
+MLUCXC114-K,FGMLUCC114,Tibial Liner Size C1-2, UC 14MM
+MLUCXC117-K,FGMLUCC117,Tibial Liner Size C1-2, UC 17MM
+MLUCXC309-K,FGMLUCC309,Tibial Liner Size C3-4, UC 9MM
+MLUCXC310-K,FGMLUCC310,Tibial Liner Size C3-4, UC 10MM
+MLUCXC311-K,FGMLUCC311,Tibial Liner Size C3-4, UC 11MM
+MLUCXC312-K,FGMLUCC312,Tibial Liner Size C3-4, UC 12MM
+MLUCXC314-K,FGMLUCC314,Tibial Liner Size C3-4, UC 14MM
+MLUCXC315-K,FGMLUCC315,Tibial Liner Size C3-4, UC 15MM
+MLUCXC317-K,FGMLUCC317,Tibial Liner Size C3-4, UC 17MM
+MLUCXD109-K,FGMLUCD109,Tibial Liner Size D1-2, UC 9MM
+MLUCXD110-K,FGMLUCD110,Tibial Liner Size D1-2, UC 10MM
+MLUCXD111-K,FGMLUCD111,Tibial Liner Size D1-2, UC 11MM
+MLUCXD114-K,FGMLUCD114,Tibial Liner Size D1-2, UC 14MM
+MLUCXD117-K,FGMLUCD117,Tibial Liner Size D1-2, UC 17MM
+MLUCXD309-K,FGMLUCD309,Tibial Liner Size D3-4, UC 9MM
+MLUCXD310-K,FGMLUCD310,Tibial Liner Size D3-4, UC 10MM
+MLUCXD311-K,FGMLUCD311,Tibial Liner Size D3-4, UC 11MM
+MLUCXD312-K,FGMLUCD312,Tibial Liner Size D3-4, UC 12MM
+MLUCXD314-K,FGMLUCD314,Tibial Liner Size D3-4, UC 14MM
+MLUCXD317-K,FGMLUCD317,Tibial Liner Size D3-4, UC 17MM
+MLUCXE309-K,FGMLUCE309,Tibial Liner Size E3-4, UC 9MM
+MLUCXE311-K,FGMLUCE311,Tibial Liner Size E3-4, UC 11MM
+MLUCXE312-K,FGMLUCE312,Tibial Liner Size E3-4, UC 12MM
+MLUCXE314-K,FGMLUCE314,Tibial Liner Size E3-4, UC 14MM
+MLUCXE317-K,FGMLUCE317,Tibial Liner Size E3-4, UC 17MM
+MLUCXE509-K,FGMLUCE509,Tibial Liner Size E5-6, UC 9MM
+MLUCXE510-K,FGMLUCE510,Tibial Liner Size E5-6, UC 10MM
+MLUCXE511-K,FGMLUCE511,Tibial Liner Size E5-6, UC 11MM
+MLUCXE512-K,FGMLUCE512,Tibial Liner Size E5-6, UC 12MM
+MLUCXE514-K,FGMLUCE514,Tibial Liner Size E5-6, UC 14MM
+MLUCXE517-K,FGMLUCE517,Tibial Liner Size E5-6, UC 17MM
+MLUCXF309-K,FGMLUCF309,Tibial Liner Size F3-4, UC 9MM
+MLUCXF311-K,FGMLUCF311,Tibial Liner Size F3-4, UC 11MM
+MLUCXF314-K,FGMLUCF314,Tibial Liner Size F3-4, UC 14MM
+MLUCXF317-K,FGMLUCF317,Tibial Liner Size F3-4, UC 17MM
+MLUCXF509-K,FGMLUCF509,Tibial Liner Size F5-6, UC 9MM
+MLUCXF511-K,FGMLUCF511,Tibial Liner Size F5-6, UC 11MM
+MLUCXF514-K,FGMLUCF514,Tibial Liner Size F5-6, UC 14MM
+MLUCXF515-K,FGMLUCF515,Tibial Liner Size F5-6, UC 15MM
+MLUCXF517-K,FGMLUCF517,Tibial Liner Size F5-6, UC 17MM
+MLUCXF709-K,FGMLUCF709,Tibial Liner Size F7-8, UC 9MM
+MLUCXF711-K,FGMLUCF711,Tibial Liner Size F7-8, UC 11MM
+MLUCXF714-K,FGMLUCF714,Tibial Liner Size F7-8, UC 14MM
+MLUCXF717-K,FGMLUCF717,Tibial Liner Size F7-8, UC 17MM
+MLUCXG509-K,FGMLUCG509,Tibial Liner Size G5-6, UC 9MM
+MLUCXG511-K,FGMLUCG511,Tibial Liner Size G5-6, UC 11MM
+MLUCXG514-K,FGMLUCG514,Tibial Liner Size G5-6, UC 14MM
+MLUCXG517-K,FGMLUCG517,Tibial Liner Size G5-6, UC 17MM
+MLUCXG709-K,FGMLUCG709,Tibial Liner Size G7-8, UC 9MM
+MLUCXG711-K,FGMLUCG711,Tibial Liner Size G7-8, UC 11MM
+MLUCXG714-K,FGMLUCG714,Tibial Liner Size G7-8, UC 14MM
+MLUCXG717-K,FGMLUCG717,Tibial Liner Size G7-8, UC 17MM
+MLUCXH709-K,FGMLUCH709,Tibial Liner Size H7-8, UC 9MM
+MLUCXH711-K,FGMLUCH711,Tibial Liner Size H7-8, UC 11MM
+MLUCXH714-K,FGMLUCH714,Tibial Liner Size H7-8, UC 14MM
+MTUUX100-K,FGMTUUX100,TIBIAL BASE 1
+MTUUX200-K,FGMTUUX200,TIBIAL BASE 2
+MTUUX300-K,FGMTUUX300,TIBIAL BASE 3
+MTUUX400-K,FGMTUUX400,TIBIAL BASE 4
+MTUUX500-K,FGMTUUX500,TIBIAL BASE 5
+MTUUX600-K,FGMTUUX600,TIBIAL BASE 6
+MTUUX700-K,FGMTUUX700,TIBIAL BASE 7
+MTUUX800-K,FGMTUUX800,TIBIAL BASE 8
+PFCRLB00-PK,FGPFCRLB00,PEEK FEMORAL CR L B
+PFCRLC00-PK,FGPFCRLC00,PEEK FEMORAL CR L C
+PFCRLD00-PK,FGPFCRLD00,PEEK FEMORAL CR L D
+PFCRLE00-PK,FGPFCRLE00,PEEK FEMORAL CR L E
+PFCRLF00-PK,FGPFCRLF00,PEEK FEMORAL CR L F
+PFCRRB00-PK,FGPFCRRB00,PEEK FEMORAL CR R B
+PFCRRC00-PK,FGPFCRRC00,PEEK FEMORAL CR R C
+PFCRRC00-PK,FGPFCRRC00,PEEK FEMORAL CR R C
+PFCRRD00-PK,FGPFCRRD00,PEEK FEMORAL CR R D
+PFCRRE00-PK,FGPFCRRE00,PEEK FEMORAL CR R E
+PFCRRF00-PK,FGPFCRRF00,PEEK FEMORAL CR R F
+PFPSLA00-K,FGPFPSLA00,PEEK FEMORAL PS L A
+PFPSLB00-K,FGPFPSLB00,PEEK FEMORAL PS L B
+PFPSLC00-K,FGPFPSLC00,PEEK FEMORAL PS L C
+PFPSLD00-K,FGPFPSLD00,PEEK FEMORAL PS L D
+PFPSLE00-K,FGPFPSLE00,PEEK FEMORAL PS L E
+PFPSLF00-K,FGPFPSLF00,PEEK FEMORAL PS L F
+PFPSLG00-K,FGPFPSLG00,PEEK FEMORAL PS L G
+PFPSRA00-K,FGPFPSRA00,PEEK FEMORAL PS R A
+PFPSRB00-K,FGPFPSRB00,PEEK FEMORAL PS R B
+PFPSRC00-K,FGPFPSRC00,PEEK FEMORAL PS R C
+PFPSRD00-K,FGPFPSRD00,PEEK FEMORAL PS R D
+PFPSRE00-K,FGPFPSRE00,PEEK FEMORAL PS R E
+PFPSRF00-K,FGPFPSRF00,PEEK FEMORAL PS R F
+PFPSRG00-K,FGPFPSRG00,PEEK FEMORAL PS R G
+RAUUX000-RK,FGRAUUX000,Tibial Augment Size 0
+RAUUX100-RK,FGRAUUX100,Tibial Augment #1
+RAUUX200-RK,FGRAUUX200,Tibial Augment #2
+RAUUX300-RK,FGRAUUX300,Tibial Augment #3
+RAUUX400-RK,FGRAUUX400,Tibial Augment #4
+RAUUX500-RK,FGRAUUX500,Tibial Augment #5
+RAUUX600-RK,FGRAUUX600,Tibial Augment #6
+RAUUX700-RK,FGRAUUX700,Tibial Augment #7
+RAUUX800-RK,FGRAUUX800,Tibial Augment #8
+RFPSLB00-RK,FGRFPSLB00,Femoral PCK, Size B, Left
+RFPSLC00-RK,FGRFPSLC00,Femoral PCK, Size C, Left
+RFPSLE00-RK,FGRFPSLE00,Femoral PCK, Size E, Left
+RFPSLF00-RK,FGRFPSLF00,Femoral PCK, Size F, Left
+RFPSLG00-RK,FGRFPSLG00,Femoral PCK, Size G, Left
+RFPSLH00-RK,FGRFPSLH00,Femoral PCK, Size H, Left
+RFPSRB00-RK,FGRFPSRB00,Femoral PCK, Size B, Right
+RFPSRC00-RK,FGRFPSRC00,Femoral PCK, Size C, Right
+RFPSRE00-RK,FGRFPSRE00,Femoral PCK, Size E, Right
+RFPSRF00-RK,FGRFPSRF00,Femoral PCK, Size F, Right
+RFPSRG00-RK,FGRFPSRG00,Femoral PCK, Size G, Right
+RFPSRH00-RK,FGRFPSRH00,Femoral PCK, Size H, Right
+RGPSDB00-RK,FGRGPSDB00,Distal Femoral Augment, Size B
+RGPSDC00-RK,FGRGPSDC00,Distal Femoral Augment, Size C
+RGPSDE00-RK,FGRGPSDE00,Distal Femoral Augment, Size E
+RGPSDF00-RK,FGRGPSDF00,Distal Femoral Augment, Size F
+RGPSDG00-RK,FGRGPSDG00,Distal Femoral Augment, Size G
+RGPSDH00-RK,FGRGPSDH00,Distal Femoral Augment, Size H
+RGPSPB00-RK,FGRGPSPB00,Posterior Femoral Augment, Size B
+RGPSPC00-RK,FGRGPSPC00,Posterior Femoral Augment, Size C
+RGPSPE00-RK,FGRGPSPE00,Posterior Femoral Augment, Size E
+RGPSPF00-RK,FGRGPSPF00,Posterior Femoral Augment, Size F
+RGPSPG00-RK,FGRGPSPG00,Posterior Femoral Augment, Size G
+RGPSPH00-RK,FGRGPSPH00,Posterior Femoral Augment, Size H
+RJPSX400-RK,FGRJPSX400,Offset Junction 4mm
+RJPSX600-RK,FGRJPSX600,Offset Junction 6mm
+RLPSXB111-RK,FGRLPSXB111,Tibial Articul Surf PCK, Size B1-2, 11mm
+RLPSXB114-RK,FGRLPSXB114,Tibial articul surf PCK, Size B1-2, 14mm
+RLPSXB117-RK,FGRLPSXB117,Tibial articul surf PCK, Size B1-2, 17mm
+RLPSXB120-RK,FGRLPSXB120,Tibial articul surf PCK, Size B1-2, 20mm
+RLPSXB123-RK,FGRLPSXB123,Tibial articul surf PCK, Size B1-2, 23mm
+RLPSXB127-RK,FGRLPSXB127,Tibial articul surf PCK, Size B1-2, 27mm
+RLPSXB131-RK,FGRLPSXB131,Tibial articul surf PCK, Size B1-2, 31mm
+RLPSXC111-RK,FGRLPSXC111,Tibial articul surf PCK, Size C1-2, 11mm
+RLPSXC114-RK,FGRLPSXC114,Tibial articul surf PCK, Size C1-2, 14mm
+RLPSXC117-RK,FGRLPSXC117,Tibial articul surf PCK, Size C1-2, 17mm
+RLPSXC120-RK,FGRLPSXC120,Tibial articul surf PCK, Size C1-2, 20mm
+RLPSXC123-RK,FGRLPSXC123,Tibial articul surf PCK, Size C1-2, 23mm
+RLPSXC127-RK,FGRLPSXC127,Tibial articul surf PCK, Size C1-2, 27mm
+RLPSXC131-RK,FGRLPSXC131,Tibial articul surf PCK, Size C1-2, 31mm
+RLPSXC311-RK,FGRLPSXC311,Tibial articul surf PCK, Size C3-4, 11mm
+RLPSXC314-RK,FGRLPSXC314,Tibial articul surf PCK, Size C3-4, 14mm
+RLPSXC317-RK,FGRLPSXC317,Tibial articul surf PCK, Size C3-4, 17mm
+RLPSXC320-RK,FGRLPSXC320,Tibial articul surf PCK, Size C3-4, 20mm
+RLPSXC323-RK,FGRLPSXC323,Tibial articul surf PCK, Size C3-4, 23mm
+RLPSXC327-RK,FGRLPSXC327,Tibial articul surf PCK, Size C3-4, 27mm
+RLPSXC331-RK,FGRLPSXC331,Tibial articul surf PCK, Size C3-4, 31mm
+RLPSXE311-RK,FGRLPSXE311,Tibial articul surf PCK, Size E3-4, 11mm
+RLPSXE314-RK,FGRLPSXE314,Tibial articul surf PCK, Size E3-4, 14mm
+RLPSXE317-RK,FGRLPSXE317,Tibial articul surf PCK, Size E3-4, 17mm
+RLPSXE320-RK,FGRLPSXE320,Tibial articul surf PCK, Size E3-4, 20mm
+RLPSXE323-RK,FGRLPSXE323,Tibial articul surf PCK, Size E3-4, 23mm
+RLPSXE327-RK,FGRLPSXE327,Tibial articul surf PCK, Size E3-4, 27mm
+RLPSXE331-RK,FGRLPSXE331,Tibial articul surf PCK, Size E3-4, 31mm
+RLPSXE511-RK,FGRLPSXE511,Tibial articul surf PCK, Size E5-6, 11mm
+RLPSXE514-RK,FGRLPSXE514,Tibial articul surf PCK, Size E5-6, 14mm
+RLPSXE517-RK,FGRLPSXE517,Tibial articul surf PCK, Size E5-6, 17mm
+RLPSXE520-RK,FGRLPSXE520,Tibial articul surf PCK, Size E5-6, 20mm
+RLPSXE523-RK,FGRLPSXE523,Tibial articul surf PCK, Size E5-6, 23mm
+RLPSXE527-RK,FGRLPSXE527,Tibial articul surf PCK, Size E5-6, 27mm
+RLPSXE531-RK,FGRLPSXE531,Tibial articul surf PCK, Size E5-6, 31mm
+RLPSXF31-RK1-RK,FGRLPSXF311,Tibial Articul Surf PCK, Size F3-4, 11mm
+RLPSXF311-RK,FGRLPSXF311,Tibial Articul Surf PCK, Size F3-4, 11mm
+RLPSXF31-RK4-RK,FGRLPSXF314,Tibial Articul Surf PCK, Size F3-4, 14mm
+RLPSXF31-RK7-RK,FGRLPSXF317,Tibial articul surf PCK, Size F3-4, 17mm
+RLPSXF320-RK,FGRLPSXF320,Tibial articul surf PCK, Size F3-4, 20mm
+RLPSXF323-RK,FGRLPSXF323,Tibial articul surf PCK, Size F3-4, 23mm
+RLPSXF327-RK,FGRLPSXF327,Tibial articul surf PCK, Size F3-4, 27mm
+RLPSXF331-RK,FGRLPSXF331,Tibial articul surf PCK, Size F3-4, 31mm
+RLPSXF511-RK,FGRLPSXF511,Tibial articul surf PCK, Size F5-6, 11mm
+RLPSXF514-RK,FGRLPSXF514,Tibial articul surf PCK, Size F5-6, 14mm
+RLPSXF517-RK,FGRLPSXF517,Tibial articul surf PCK, Size F5-6, 17mm
+RLPSXF520-RK,FGRLPSXF520,Tibial articul surf PCK, Size F5-6, 20mm
+RLPSXF523-RK,FGRLPSXF523,Tibial articul surf PCK, Size F5-6, 23mm
+RLPSXF527-RK,FGRLPSXF527,Tibial articul surf PCK, Size F5-6, 27mm
+RLPSXF531-RK,FGRLPSXF531,Tibial articul surf PCK, Size F5-6, 31mm
+RLPSXF711-RK,FGRLPSXF711,Tibial articul surf PCK, Size F7-8, 11mm
+RLPSXF714-RK,FGRLPSXF714,Tibial articul surf PCK, Size F7-8, 14mm
+RLPSXF717-RK,FGRLPSXF717,Tibial articul surf PCK, Size F7-8, 17mm
+RLPSXF720-RK,FGRLPSXF720,Tibial articul surf PCK, Size F7-8, 20mm
+RLPSXF723-RK,FGRLPSXF723,Tibial articul surf PCK, Size F7-8, 23mm
+RLPSXF727-RK,FGRLPSXF727,Tibial articul surf PCK, Size F7-8, 27mm
+RLPSXF731-RK,FGRLPSXF731,Tibial articul surf PCK, Size F7-8, 31mm
+RLPSXG511-RK,FGRLPSXG511,Tibial articul surf PCK, Size G5-6, 11mm
+RLPSXG514-RK,FGRLPSXG514,Tibial articul surf PCK, Size G5-6, 14mm
+RLPSXG517-RK,FGRLPSXG517,Tibial articul surf PCK, Size G5-6, 17mm
+RLPSXG520-RK,FGRLPSXG520,Tibial articul surf PCK, Size G5-6, 20mm
+RLPSXG523-RK,FGRLPSXG523,Tibial articul surf PCK, Size G5-6, 23mm
+RLPSXG527-RK,FGRLPSXG527,Tibial articul surf PCK, Size G5-6, 27mm
+RLPSXG531-RK,FGRLPSXG531,Tibial articul surf PCK, Size G5-6, 31mm
+RLPSXG711-RK,FGRLPSXG711,Tibial articul surf PCK, Size G7-8, 11mm
+RLPSXG714-RK,FGRLPSXG714,Tibial articul surf PCK, Size G7-8, 14mm
+RLPSXG717-RK,FGRLPSXG717,Tibial articul surf PCK, Size G7-8, 17mm
+RLPSXG720-RK,FGRLPSXG720,Tibial articul surf PCK, Size G7-8, 20mm
+RLPSXG723-RK,FGRLPSXG723,Tibial articul surf PCK, Size G7-8, 23mm
+RLPSXG727-RK,FGRLPSXG727,Tibial articul surf PCK, Size G7-8, 27mm
+RLPSXG731-RK,FGRLPSXG731,Tibial articul surf PCK, Size G7-8, 31mm
+RLPSXH711-RK,FGRLPSXH711,Tibial articul surf PCK, Size H7-8, 11mm
+RLPSXH714-RK,FGRLPSXH714,Tibial articul surf PCK, Size H7-8, 14mm
+RLPSXH717-RK,FGRLPSXH717,Tibial articul surf PCK, Size H7-8, 17mm
+RLPSXH720-RK,FGRLPSXH720,Tibial articul surf PCK, Size H7-8, 20mm
+RLPSXH723-RK,FGRLPSXH723,Tibial articul surf PCK, Size H7-8, 23mm
+RLPSXH727-RK,FGRLPSXH727,Tibial articul surf PCK, Size H7-8, 27mm
+RLPSXH731-RK,FGRLPSXH731,Tibial articul surf PCK, Size H7-8, 31mm
+RRUUX407-RK,FGRRUUX407,Augment Screw 4 x 7mm
+RRUUX412-RK,FGRRUUX412,Augment Screw 4 x 12mm
+RRUUX417-RK,FGRRUUX417,Augment Screw 4 x 17mm
+RSUU1090-RK,FGRSUU1090,Freedom Stem 9 x 40
+RSUU1120-RK,FGRSUU1120,Freedom Stem 12 x 40
+RSUU1150-RK,FGRSUU1150,Freedom Stem 15 x 40
+RSUU2075-RK,FGRSUU2075,Freedom Stem 7.5 x 75
+RSUU2090-RK,FGRSUU2090,Freedom Stem 9 x 75
+RSUU2105-RK,FGRSUU2105,Freedom Stem 10.5 x 75
+RSUU2120-RK,FGRSUU2120,Freedom Stem 12 x 75
+RSUU2135-RK,FGRSUU2135,Freedom Stem 13.5 x 75
+RSUU2150-RK,FGRSUU2150,Freedom Stem 15 x 75
+RSUU2165-RK,FGRSUU2165,Freedom Stem 16.5 x 75
+RSUU2180-RK,FGRSUU2180,Freedom Stem 18 x 75
+RSUU2200-RK,FGRSUU2200,Freedom Stem 20 x 75
+RSUU3075-RK,FGRSUU3075,Freedom Stem 7.5 x 100
+RSUU3090-RK,FGRSUU3090,Freedom Stem 9 x 100
+RSUU3105-RK,FGRSUU3105,Freedom Stem 10.5 x 100
+RSUU3120-RK,FGRSUU3120,Freedom Stem 12 x 100
+RSUU3135-RK,FGRSUU3135,Freedom Stem 13.5 x 100
+RSUU3150-RK,FGRSUU3150,Freedom Stem 15 x 100
+RSUU3165-RK,FGRSUU3165,Freedom Stem 16.5 x 100
+RSUU3180-RK,FGRSUU3180,Freedom Stem 18 x 100
+RSUU3200-RK,FGRSUU3200,Freedom Stem 20 x 100
+RSUU4075-RK,FGRSUU4075,Freedom Stem 7.5 x 150
+RSUU4090-RK,FGRSUU4090,Freedom Stem 9 x150
+RSUU4105-RK,FGRSUU4105,Freedom Stem 10.5 x 150
+RSUU4120-RK,FGRSUU4120,Freedom Stem 12 x 150
+RSUU4135-RK,FGRSUU4135,Freedom Stem 13.5 x 150
+RSUU4150-RK,FGRSUU4150,Freedom Stem 15 x 150
+RSUU4165-RK,FGRSUU4165,Freedom Stem 16.5 x 150
+RSUU4180-RK,FGRSUU4180,Freedom Stem 18 x 150
+RSUU4200-RK,FGRSUU4200,Freedom Stem 20 x 150
+RTUUX100-RK,FGRTUUX100,Stemmed Tibial Base Plate, Size 1
+RTUUX200-RK,FGRTUUX200,Stemmed Tibial Base Plate, Size 2
+RTUUX300-RK,FGRTUUX300,Stemmed Tibial Base Plate, Size 3
+RTUUX400-RK,FGRTUUX400,Stemmed Tibial Base Plate, Size 4
+RTUUX500-RK,FGRTUUX500,Stemmed Tibial Base Plate, Size 5
+RTUUX600-RK,FGRTUUX600,Stemmed Tibial Base Plate, Size 6
+RTUUX700-RK,FGRTUUX700,Stemmed Tibial Base Plate, Size 7
+RTUUX800-RK,FGRTUUX800,Stemmed Tibial Base Plate, Size 8
+UFCRLA00-K,FGUFCRLA00,Femoral CR L A
+UFCRLB00-K,FGUFCRLB00,Femoral CR L B
+UFCRLC00-K,FGUFCRLC00,Femoral CR L C
+UFCRLD00-K,FGUFCRLD00,Femoral CR L D
+UFCRLE00-K,FGUFCRLE00,Femoral CR L E
+UFCRLF00-K,FGUFCRLF00,Femoral CR L F
+UFCRLG00-K,FGUFCRLG00,Femoral CR L G
+UFCRLH00-K,FGUFCRLH00,Femoral CR L H
+UFCRRA00-K,FGUFCRRA00,Femoral CR R A
+UFCRRB00-K,FGUFCRRB00,Femoral CR R B
+UFCRRC00-K,FGUFCRRC00,Femoral CR R C
+UFCRRD00-K,FGUFCRRD00,Femoral CR R D
+UFCRRE00-K,FGUFCRRE00,Femoral CR R E
+UFCRRF00-K,FGUFCRRF00,Femoral CR R F
+UFCRRG00-K,FGUFCRRG00,Femoral CR R G
+UFCRRH00-K,FGUFCRRH00,Femoral CR R H
+UFPSLA00-K,FGUFPSLA00,Femoral PS L A
+UFPSLB00-K,FGUFPSLB00,Femoral PS L B
+UFPSLC00-K,FGUFPSLC00,Femoral PS L C
+UFPSLD00-K,FGUFPSLD00,Femoral PS L D
+UFPSLE00-K,FGUFPSLE00,Femoral PS L E
+UFPSLF00-K,FGUFPSLF00,Femoral PS L F
+UFPSLG00-K,FGUFPSLG00,Femoral PS L G
+UFPSLH00-K,FGUFPSLH00,Femoral PS L H
+UFPSRA00-K,FGUFPSRA00,Femoral PS R A
+UFPSRB00-K,FGUFPSRB00,Femoral PS R B
+UFPSRC00-K,FGUFPSRC00,Femoral PS R C
+UFPSRD00-K,FGUFPSRD00,Femoral PS R D
+UFPSRE00-K,FGUFPSRE00,Femoral PS R E
+UFPSRF00-K,FGUFPSRF00,Femoral PS R F
+UFPSRG00-K,FGUFPSRG00,Femoral PS R G
+UFPSRH00-K,FGUFPSRH00,Femoral PS R H
+UPUUX825-K,FGUPUUX825,PATELLAR 8 25 UNIVERSAL
+UPUUX828-K,FGUPUUX828,PATELLAR 8 28 UNIVERSAL
+UPUUX831-K,FGUPUUX831,PATELLAR 8 31 UNIVERSAL
+UPUUX834-K,FGUPUUX834,PATELLAR 8 34 UNIVERSAL
+UPUUX837-K,FGUPUUX837,PATELLAR 8 37 UNIVERSAL
+UPUUX840-K,FGUPUUX840,PATELLAR 8 40 UNIVERSAL
+MO-AOAC-10/35,MO-AOAC-10/35,M10X3.5MM HEX DRIVE APICAL HOLE COVER
+MO-HDAA-22/00,MO-HDAA-22/00,12/14Taper CoCr22/+0Modular Femoral Head
+MO-HDAA-22/35+,MO-HDAA-22/35+,12/14TaperCoCr22/+3.5Modular FemoralHead
+MO-HDAA-28/00,MO-HDAA-28/00,12/14Taper CoCr28/+0Modular Femoral Head
+MO-HDAA-28/35-,MO-HDAA-28/35-,12/14TaperCoCr28/-3.5Modular FemoralHead
+MO-HDAA-28/35+,MO-HDAA-28/35+,12/14TaperCoCr28/+3.5Modular FemoralHead
+MO-HDAA-28/70+,MO-HDAA-28/70+,12/14Taper CoCr28/+7Modular Femoral Head
+MO-HDAA-32/00,MO-HDAA-32/00,12/14Taper CoCr32/+0Modular Femoral Head
+MO-HDAA-32/40-,MO-HDAA-32/40-,12/14Taper CoCr32/-4Modular Femoral Head
+MO-HDAA-32/40+,MO-HDAA-32/40+,12/14Taper CoCr32/+4Modular Femoral Head
+MO-HDAA-32/70+,MO-HDAA-32/70+,12/14Taper CoCr32/+7Modular Femoral Head
+MO-HDAA-36/00,MO-HDAA-36/00,12/14Taper CoCr36/+0Modular Femoral Head
+MO-HDAA-36/40-,MO-HDAA-36/40-,12/14Taper CoCr36/-4Modular Femoral Head
+MO-HDAA-36/40+,MO-HDAA-36/40+,12/14Taper CoCr36/+4Modular Femoral Head
+MO-HDAA-36/70+,MO-HDAA-36/70+,12/14Taper CoCr36/+7Modular Femoral Head
+MO-HDAA-40/00,MO-HDAA-40/00,12/14Taper CoCr40/+0Modular Femoral Head
+MO-HDAA-40/40-,MO-HDAA-40/40-,12/14Taper CoCr40/-4Modular Femoral Head
+MO-HDAA-40/40+,MO-HDAA-40/40+,12/14Taper CoCr40/+4Modular Femoral Head
+MO-HDAA-40/70+,MO-HDAA-40/70+,12/14Taper CoCr40/+7Modular Femoral Head
+MO-HDAI-28/00,MO-HDAI-28/00,Ceramic Femoral Head 28 12/14 M
+MO-HDAI-28/35-,MO-HDAI-28/35-,Ceramic Femoral Head 28 12/14 S
+MO-HDAI-28/35+,MO-HDAI-28/35+,Ceramic Femoral Head 28 12/14 L
+MO-HDAI-32/00,MO-HDAI-32/00,Ceramic Femoral Head 32 12/14 M
+MO-HDAI-32/40-,MO-HDAI-32/40-,Ceramic Femoral Head 32 12/14 S
+MO-HDAI-32/40+,MO-HDAI-32/40+,Ceramic Femoral Head 32 12/14 L
+MO-HDAI-32/70+,MO-HDAI-32/70+,Ceramic Femoral Head 32 12/14 XL
+MO-HDAI-36/00,MO-HDAI-36/00,Ceramic Femoral Head 36 12/14 M
+MO-HDAI-36/40-,MO-HDAI-36/40-,Ceramic Femoral Head 36 12/14 S
+MO-HDAI-36/40+,MO-HDAI-36/40+,Ceramic Femoral Head 36 12/14 L
+MO-HDAI-36/80+,MO-HDAI-36/80+,Ceramic Femoral Head 36 12/14 XL
+MO-HDAI-40/00,MO-HDAI-40/00,Ceramic Femoral Head 40 12/14 M
+MO-HDAI-40/40-,MO-HDAI-40/40-,Ceramic Femoral Head 40 12/14 S
+MO-HDAI-40/80+,MO-HDAI-40/80+,Ceramic Femoral Head 40 12/14 XL
+MO-MLHE-MA/22,MO-MLHE-MA/22,HXLPE MA/22 Modular Liner
+MO-MLHE-MB/22,MO-MLHE-MB/22,HXLPE MB/22 Modular Liner
+MO-MLHE-MB/28,MO-MLHE-MB/28,HXLPE MB/28 Modular Liner
+MO-MLHE-MD/28,MO-MLHE-MD/28,HXLPE MD/28 Modular Liner
+MO-MLHE-MD/32,MO-MLHE-MD/32,HXLPE MD/32 Modular Liner
+MO-MLHE-MF/28,MO-MLHE-MF/28,HXLPE MF/28 Modular Liner
+MO-MLHE-MF/32,MO-MLHE-MF/32,HXLPE MF/32 Modular Liner
+MO-MLHE-MF/36,MO-MLHE-MF/36,HXLPE MF/36 Modular Liner
+MO-MLHE-MH/28,MO-MLHE-MH/28,HXLPE MH/28 Modular Liner
+MO-MLHE-MH/32,MO-MLHE-MH/32,HXLPE MH/32 Modular Liner
+MO-MLHE-MH/36,MO-MLHE-MH/36,HXLPE MH/36 Modular Liner
+MO-MLHE-MJ/32,MO-MLHE-MJ/32,HXLPE MJ/32 Modular Liner
+MO-MLHE-MJ/36,MO-MLHE-MJ/36,HXLPE MJ/36 Modular Liner
+MO-MLHE-MJ/40,MO-MLHE-MJ/40,HXLPE MJ/40 Modular Liner
+MO-MLHE-MK/32,MO-MLHE-MK/32,HXLPE MK/32 Modular Liner
+MO-MLHE-MK/36,MO-MLHE-MK/36,HXLPE MK/36 Modular Liner
+MO-MLHE-MK/40,MO-MLHE-MK/40,HXLPE MK/40 Modular Liner
+MO-MLHH-MA/22,MO-MLHH-MA/22,E-CIMA MA/22 Modular Liner
+MO-MLJE-MA/22,MO-MLJE-MA/22,Modular Liner Size MA/22 10° Oblique
+MO-MLJE-MB/22,MO-MLJE-MB/22,Modular Liner Size MB/22 10° Oblique
+MO-MLJE-MB/28,MO-MLJE-MB/28,Modular Liner Size MB/28 10° Oblique
+MO-MLJE-MD/28,MO-MLJE-MD/28,Modular Liner Size MD/28 10° Oblique
+MO-MLJE-MD/32,MO-MLJE-MD/32,Modular Liner Size MD/32 10° Oblique
+MO-MLJE-MF/28,MO-MLJE-MF/28,Modular Liner Size MF/28 10° Oblique
+MO-MLJE-MF/32,MO-MLJE-MF/32,Modular Liner Size MF/32 10° Oblique
+MO-MLJE-MF/36,MO-MLJE-MF/36,Modular Liner Size MF/36 10° Oblique
+MO-MLJE-MH/28,MO-MLJE-MH/28,Modular Liner Size MH/28 10° Oblique
+MO-MLJE-MH/32,MO-MLJE-MH/32,Modular Liner Size MH/32 10° Oblique
+MO-MLJE-MH/36,MO-MLJE-MH/36,Modular Liner Size MH/36 10° Oblique
+MO-MLJE-MJ/32,MO-MLJE-MJ/32,Modular Liner Size MJ/32 10° Oblique
+MO-MLJE-MJ/36,MO-MLJE-MJ/36,Modular Liner Size MJ/36 10° Oblique
+MO-MLJE-MJ/40,MO-MLJE-MJ/40,Modular Liner Size MJ/40 10° Oblique
+MO-MLJE-MK/32,MO-MLJE-MK/32,Modular Liner Size MK/32 10° Oblique
+MO-MLJE-MK/36,MO-MLJE-MK/36,Modular Liner Size MK/36 10° Oblique
+MO-MLJE-MK/40,MO-MLJE-MK/40,Modular Liner Size MK/40 10° Oblique
+MO-MLLE-MH/28,MO-MLLE-MH/28,Modular Liner Size MH/28 Elevated Wall
+MO-MLLH-MK/40,MO-MLLH-MK/40,E-CIMA MK/40 Modular Liner Elevated Wall
+MO-MSEC-40/MA,MO-MSEC-40/MA,Cementless Ti6Al4V-ELI 40mmModular Shell
+MO-MSEC-42/MA,MO-MSEC-42/MA,Cementless Ti6Al4V-ELI 42mmModular Shell
+MO-MSEC-44/MB,MO-MSEC-44/MB,Cementless Ti6Al4V-ELI 44mmModular Shell
+MO-MSFC-46/MB,MO-MSFC-46/MB,Cementless Ti6Al4V-ELI 46mmModular Shell
+MO-MSFC-48/MD,MO-MSFC-48/MD,Cementless Ti6Al4V-ELI 48mmModular Shell
+MO-MSFC-50/MD,MO-MSFC-50/MD,Cementless Ti6Al4V-ELI 50mmModular Shell
+MO-MSFC-52/MF,MO-MSFC-52/MF,Cementless Ti6Al4V-ELI 52mmModular Shell
+MO-MSFC-54/MF,MO-MSFC-54/MF,Cementless Ti6Al4V-ELI 54mmModular Shell
+MO-MSFC-56/MH,MO-MSFC-56/MH,Cementless Ti6Al4V-ELI 56mmModular Shell
+MO-MSFC-58/MH,MO-MSFC-58/MH,Cementless Ti6Al4V-ELI 58mmModular Shell
+MO-MSFC-60/MJ,MO-MSFC-60/MJ,Cementless Ti6Al4V-ELI 60mmModular Shell
+MO-MSFC-62/MJ,MO-MSFC-62/MJ,Cementless Ti6Al4V-ELI 62mmModular Shell
+MO-MSFC-64/MJ,MO-MSFC-64/MJ,Cementless Ti6Al4V-ELI 64mmModular Shell
+MO-MSFC-66/MK,MO-MSFC-66/MK,Cementless Ti6Al4V-ELI 66mmModular Shell
+MO-MSFC-68/MK,MO-MSFC-68/MK,Cementless Ti6Al4V-ELI 68mmModular Shell
+MO-MSFC-70/MK,MO-MSFC-70/MK,Cementless Ti6Al4V-ELI 70mmModular Shell
+MO-STAC-25/04,MO-STAC-25/04,Cementless Ti6Al4V-ELI 125°STD SZ 4 Stem
+MO-STAC-25/06,MO-STAC-25/06,Cementless Ti6Al4V-ELI 125°STD SZ 6 Stem
+MO-STAC-35/00,MO-STAC-35/00,Cementless Ti6Al4V-ELI 135°STD SZ 0 Stem
+MO-STAC-35/01,MO-STAC-35/01,Cementless Ti6Al4V-ELI 135°STD SZ 1 Stem
+MO-STAC-35/02,MO-STAC-35/02,Cementless Ti6Al4V-ELI 135°STD SZ 2 Stem
+MO-STAC-35/03,MO-STAC-35/03,Cementless Ti6Al4V-ELI 135°STD SZ 3 Stem
+MO-STAC-35/04,MO-STAC-35/04,Cementless Ti6Al4V-ELI 135°STD SZ 4 Stem
+MO-STAC-35/05,MO-STAC-35/05,Cementless Ti6Al4V-ELI 135°STD SZ 5 Stem
+MO-STAC-35/06,MO-STAC-35/06,Cementless Ti6Al4V-ELI 135°STD SZ 6 Stem
+MO-STAC-35/07,MO-STAC-35/07,Cementless Ti6Al4V-ELI 135°STD SZ 7 Stem
+MO-STAC-35/08,MO-STAC-35/08,Cementless Ti6Al4V-ELI 135°STD SZ 8 Stem
+MO-STAC-35/09,MO-STAC-35/09,Cementless Ti6Al4V-ELI 135°STD SZ 9 Stem
+MO-STAC-35/10,MO-STAC-35/10,Cementless Ti6Al4V-ELI 135°STD SZ 10Stem
+MO-STBC-35/06,MO-STBC-35/06,UncementedFemoralStem Size06/135°Lateral
+MO-STEC-32/04,MO-STEC-32/04,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 4
+MO-STEC-32/05,MO-STEC-32/05,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 5
+MO-STEC-32/06,MO-STEC-32/06,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 6
+MO-STEC-32/07,MO-STEC-32/07,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 7
+MO-STEC-32/08,MO-STEC-32/08,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 8
+MO-STNC-32/09,MO-STNC-32/09,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 9
+MO-STNC-32/10,MO-STNC-32/10,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 10
+MO-STNC-32/11,MO-STNC-32/11,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 11
+MO-STNC-32/12,MO-STNC-32/12,UNCEM.FEM STEM 132° STD PROX.COAT.SZ 12
+MO-STVC-35/04,MO-STVC-35/04,UNCEM.FEM STEM 135° STD PROX.COAT.SZ 4
+MO-STVC-35/10,MO-STVC-35/10,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:1
+MO-SWCC-65/15,MO-SWCC-65/15,Ti6Al4V-ELIØ6.5mm length 15mm Bone Screw
+MO-SWCC-65/20,MO-SWCC-65/20,Ti6Al4V-ELIØ6.5mm length 20mm Bone Screw
+MO-SWCC-65/25,MO-SWCC-65/25,Ti6Al4V-ELIØ6.5mm length 25mm Bone Screw
+MO-SWCC-65/30,MO-SWCC-65/30,Ti6Al4V-ELIØ6.5mm length 30mm Bone Screw
+MO-SWCC-65/35,MO-SWCC-65/35,Ti6Al4V-ELIØ6.5mm length 35mm Bone Screw
+MO-SWCC-65/40,MO-SWCC-65/40,Ti6Al4V-ELIØ6.5mm length 40mm Bone Screw
+MO-SWCC-65/45,MO-SWCC-65/45,Ti6Al4V-ELIØ6.5mm length 45mm Bone Screw
+MO-SWCC-65/50,MO-SWCC-65/50,Ti6Al4V-ELIØ6.5mm length 50mm Bone Screw
+MO-STNC-28/12,MO-STNC-28/12,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-HDAI-40/40+,MO-HDAI-40/40+,Ceramic Femoral Head 40 12/14 L
+TRK1-0003,TRK1-0003,PALCOS-R+G GENTAMICIN BONE CEMENT-40GM 1
+RLPSXF317-RK,FGRLPSXF317,Tibial articul surf PCK, Size F3-4, 17mm
+RLPSXF314-RK,FGRLPSXF314,Tibial articul surf PCK, Size F3-4, 14mm
+MO-STRC-32/08,MO-STRC-32/08,Taper Unc.Fem. Stem Size 08/132Â° Mini T
+MO-STTC-32/09,MO-STTC-32/09,TaperUn.Fem.StemS:09/132Â°Mini TR Dis.Re
+MO-STTC-32/22,MO-STTC-32/22,TaperUn.Fem.StemS:22/132Â°Mini TR Dis.Re
+MO-STTC-32/13,MO-STTC-32/13,TaperUn.Fem.StemS:13/132Â°Mini TR Dis.Re
+MO-STTC-32/15,MO-STTC-32/15,TaperUn.Fem.StemS:15/132Â°Mini TR Dis.Re
+MO-STTC-32/12,MO-STTC-32/12,TaperUn.Fem.StemS:12/132Â°Mini TR Dis.Re
+MO-STTC-32/14,MO-STTC-32/14,TaperUn.Fem.StemS:14/132Â°Mini TR Dis.Re
+MO-STSC-32/04,MO-STSC-32/04,TaperUn.Fem.StemS:04/132Â°Mini TR Latera
+MO-STTC-32/18,MO-STTC-32/18,TaperUn.Fem.StemS:18/132Â°Mini TR Dis.Re
+MO-STTC-32/17,MO-STTC-32/17,TaperUn.Fem.StemS:17/132Â°Mini TR Dis.Re
+MO-STTC-32/11,MO-STTC-32/11,TaperUn.Fem.StemS:11/132Â°Mini TR Dis.Re
+MO-STRC-32/05,MO-STRC-32/05,Taper Unc.Fem. Stem Size 05/132Â° Mini T
+MO-STTC-32/24,MO-STTC-32/24,TaperUn.Fem.StemS:24/132Â°Mini TR Dis.Re
+MO-STSC-32/05,MO-STSC-32/05,TaperUn.Fem.StemS:05/132Â°Mini TR Latera
+MO-STSC-32/06,MO-STSC-32/06,TaperUn.Fem.StemS:06/132Â°Mini TR Latera
+MO-STNC-32/13,MO-STNC-32/13,UN.FEM STEM 132Â°STD PRO.COA.DIS.RED.S 1
+MO-STTC-32/10,MO-STTC-32/10,TaperUn.Fem.StemS:10/132Â°Mini TR Dis.Re
+MO-STRC-32/04,MO-STRC-32/04,Taper Unc.Fem. Stem Size 04/132Â° Mini T
+MO-STRC-32/06,MO-STRC-32/06,Taper Unc.Fem. Stem Size 06/132Â° Mini T
+MO-STTC-32/16,MO-STTC-32/16,TaperUn.Fem.StemS:16/132Â°Mini TR Dis.Re
+MO-STRC-32/07,MO-STRC-32/07,Taper Unc.Fem. Stem Size 07/132Â° Mini T
+MO-STEC-28/07,MO-STEC-28/07,UNCEM.FEM STEM 128Â°STD PROXIMAL COAT.SZ
+MO-STEC-28/05,MO-STEC-28/05,UNCEM.FEM STEM 128Â°STD PROXIMAL COAT.SZ
+MO-STEC-28/06,MO-STEC-28/06,UNCEM.FEM STEM 128Â°STD PROXIMAL COAT.SZ
+MO-STTC-32/20,MO-STTC-32/20,TaperUn.Fem.StemS:20/132Â°Mini TR Dis.Re
+MO-STVC-35/00,MO-STVC-35/00,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:00
+MO-STVC-35/01,MO-STVC-35/01,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:01
+MO-STVC-35/03,MO-STVC-35/03,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:03
+MO-STVC-35/05,MO-STVC-35/05,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:05
+MO-STVC-35/06,MO-STVC-35/06,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:06
+MO-STVC-35/07,MO-STVC-35/07,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:07
+MO-STVC-35/08,MO-STVC-35/08,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:08
+MO-STVC-35/09,MO-STVC-35/09,UNC. FEMORAL COLLARED STEM 135Â°STD SZ:09
+MO-MLLE-MH/36,MO-MLLE-MH/36,Modular Liner Size MH/36 Elevated Wall
+MO-STUC-32/14,MO-STUC-32/14,TaperUn.StemS:14/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/13,MO-STUC-32/13,TaperUn.StemS:13/132Â°Mini TR LTR Dis.Re
+MO-STSC-32/08,MO-STSC-32/08,TaperUn.Fem.StemS:08/132Â°Mini TR Latera
+MO-STUC-32/09,MO-STUC-32/09,TaperUn.StemS:09/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/10,MO-STUC-32/10,TaperUn.StemS:10/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/11,MO-STUC-32/11,TaperUn.StemS:11/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/12,MO-STUC-32/12,TaperUn.StemS:12/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/15,MO-STUC-32/15,TaperUn.StemS:15/132Â°Mini TR LTR Dis.Re
+MO-STUC-32/16,MO-STUC-32/16,TaperUn.StemS:16/132Â°Mini TR LTR Dis.Re
+MO-STSC-32/07,MO-STSC-32/07,TaperUn.Fem.StemS:07/132Â°Mini TR Latera
+MO-STVC-35/02,MO-STVC-35/02,UNCEM.FEM STEM 135° STD PROX.COAT.SZ 2
+MO-STNC-32/16,MO-STNC-32/16,UN.FEMSTEM 132Â°STD PRO.COA.DIS.RED.SZ:1
+MO-STNC-32/15,MO-STNC-32/15,UN.FEM STEM 132Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-32/17,MO-STNC-32/17,UN.FEMSTEM 132Â°STD PRO.COA.DIS.RED.SZ:1
+MO-STNC-28/14,MO-STNC-28/14,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S:1
+MO-STNC-28/13,MO-STNC-28/13,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-28/15,MO-STNC-28/15,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S:1
+MO-STNC-28/16,MO-STNC-28/16,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-28/17,MO-STNC-28/17,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-28/11,MO-STNC-28/11,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-28/10,MO-STNC-28/10,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 1
+MO-STNC-28/09,MO-STNC-28/09,UN.FEM STEM 128Â°STD PRO.COA.DIS.RED.S 9
+MO-STEC-28/08,MO-STEC-28/08,UNCEM.FEM STEM 128° STD PROX.COAT.SZ 8
+MO-STEC-28/04,MO-STEC-28/04,UNCEM.FEM STEM 128Â°STD PROXIMAL COAT.SZ
+MO-STNC-32/14,MO-STNC-32/14,UN.FEM STEM 132Â°STD PRO.COA.DIS.RED.S 1`;
+
+        // --- DATA STORE ---
+        let masterMap = {}, custMap = {}, parseRules = {}, msgMap = {};
+        let configAdv = { qtyKeys:[], plantPrio:[], nearExp:6, shortExp:3 };
+        let results = [];
+        let activeMode = 'consignment';
+        let latestStats = { sap: 0, match: 0, var: 0, scan: 0, swap: 0, good: 0, dmg: 0, exp: 0 };
+
+        // --- MODE CHANGE HANDLER ---
+        function onModeChange() {
+            activeMode = document.getElementById('validationMode').value;
+            const pvCard = document.getElementById('kpi-pv-card');
+            if (activeMode === 'pv') {
+                pvCard.classList.remove('hidden');
+            } else {
+                pvCard.classList.add('hidden');
+            }
+            if (results.length > 0) {
+                updateKPIs(latestStats);
+            }
+        }
+
+        // --- TABS ---
+        function switchTab(id) {
+            document.querySelectorAll('.tab-content').forEach(d => d.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+        function openConfig() { document.getElementById('configModal').classList.remove('hidden'); }
+
+        // --- CONFIG MANAGEMENT ---
+        function loadConfig() {
+            // Load hardcoded master automatically if nothing stored
+            const m = localStorage.getItem('mlsipl_master_v72') || DEFAULT_HARDCODED_MASTER;
+            const c = localStorage.getItem('mlsipl_cust_v72');
+            const r = localStorage.getItem('mlsipl_rules_v72');
+            const msg = localStorage.getItem('mlsipl_msg_v72');
+            const adv = localStorage.getItem('mlsipl_adv_v72');
+
+            if(m) {
+                document.getElementById('txtMaster').value = m;
+                masterMap = {};
+                m.split('\n').forEach(l => { let p=l.split(','); if(p.length>=2) masterMap[p[0].trim().toUpperCase()] = {sap:p[1].trim(), desc:p[2]||''}; });
+            }
+            if(c) {
+                document.getElementById('txtCust').value = c;
+                custMap = {};
+                c.split('\n').forEach(l => { let p=l.split(','); if(p.length>=2) custMap[p[0].trim().toUpperCase()] = p[1].trim(); });
+            }
+            if(r) document.getElementById('txtRules').value = r; 
+            if(msg) document.getElementById('txtMsg').value = msg;
+            
+            // Advanced
+            if(adv) {
+                let parsed = JSON.parse(adv);
+                document.getElementById('txtQtyKeys').value = parsed.qtyKeys.join(', ');
+                document.getElementById('txtPlantPrio').value = parsed.plantPrio.join(', ');
+                document.getElementById('txtNearExp').value = parsed.nearExp || 6;
+                document.getElementById('txtShortExp').value = parsed.shortExp || 3;
+                configAdv = parsed;
+            } else {
+                configAdv.qtyKeys = ['stock','qty','quantity','unrestricted','count'];
+            }
+
+            // Rules Processing
+            parseRules = {};
+            (document.getElementById('txtRules').value || "").split('\n').forEach(l => {
+                if(l.startsWith('#')||l.trim()==='') return;
+                let p = l.split(',').map(x=>parseInt(x.trim()));
+                if(p.length>=5) {
+                    if(!parseRules[p[0]]) parseRules[p[0]]=[];
+                    parseRules[p[0]].push({mS:p[1], mL:p[2], bS:p[3], bL:p[4], mgS:p[5]||0, mgL:p[6]||0, exS:p[7]||0, exL:p[8]||0});
+                }
+            });
+
+            // Msg Processing
+            msgMap = { 'Matched':'Matched', 'Batch Mismatch':'Batch Mismatch', 'Variance':'Variance', 'Stock Exhausted':'Stock Exhausted', 'Master Missing':'Master Missing' }; 
+            const rawMsg = document.getElementById('txtMsg').value || "Matched:OK\nBatch Mismatch:Partial\nVariance:Not Found";
+            document.getElementById('txtMsg').value = rawMsg;
+            rawMsg.split('\n').forEach(l => {
+                let p = l.split(':');
+                if(p.length===2) msgMap[p[0].trim()] = p[1].trim();
+            });
+
+            document.getElementById('statusIndicator').innerHTML = `<i class="fas fa-check-circle text-green-500 text-[10px]"></i> Ready`;
+        }
+
+        function saveConfig() {
+            localStorage.setItem('mlsipl_master_v72', document.getElementById('txtMaster').value);
+            localStorage.setItem('mlsipl_cust_v72', document.getElementById('txtCust').value);
+            localStorage.setItem('mlsipl_rules_v72', document.getElementById('txtRules').value);
+            localStorage.setItem('mlsipl_msg_v72', document.getElementById('txtMsg').value);
+            
+            let advObj = {
+                qtyKeys: document.getElementById('txtQtyKeys').value.split(',').map(s=>s.trim().toLowerCase()),
+                plantPrio: document.getElementById('txtPlantPrio').value.split(',').map(s=>s.trim().toUpperCase()),
+                nearExp: parseInt(document.getElementById('txtNearExp').value) || 6,
+                shortExp: parseInt(document.getElementById('txtShortExp').value) || 3
+            };
+            localStorage.setItem('mlsipl_adv_v72', JSON.stringify(advObj));
+            
+            loadConfig();
+            document.getElementById('configModal').classList.add('hidden');
+            alert("Settings Saved!");
+        }
+        window.onload = () => {
+            loadConfig();
+            onModeChange();
+        };
+
+        // --- RESIZE HANDLER ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const resizers = document.querySelectorAll('.resizer');
+            resizers.forEach(r => r.addEventListener('mousedown', initResize));
+        });
+        
+        let startX, startWidth, resizableCol;
+        function initResize(e) {
+            e.stopPropagation();
+            resizableCol = e.target.parentElement;
+            startX = e.pageX;
+            startWidth = resizableCol.offsetWidth;
+            document.addEventListener('mousemove', doResize);
+            document.addEventListener('mouseup', stopResize);
+        }
+        function doResize(e) { resizableCol.style.width = (startWidth + e.pageX - startX) + 'px'; }
+        function stopResize() { document.removeEventListener('mousemove', doResize); document.removeEventListener('mouseup', stopResize); }
+
+        // --- UTILS ---
+        function formatDate(s) { if(!s || s.length!=6) return "-"; return `20${s.substring(0,2)}-${s.substring(2,4)}-${s.substring(4,6)}`; }
+
+        // --- PARSER ---
+        function parseBarcode(raw) {
+            let s = String(raw).trim().replace(/[\[\]\{\}【】（）]/g, m => (m==='['||m==='{'||m==='【'||m==='（')?'(':')');
+            let len = s.length;
+            let res = { scanCode:"", batch:"", sapCode:"Unknown", desc:"-", mfg:"-", exp:"-" };
+
+            const gs1 = s.match(/^01(\d{14})10(.+?)11(\d{6})17(\d{6})240(.+)$/);
+            if(gs1) { res.batch=gs1[2].trim(); res.mfg=gs1[3]; res.exp=gs1[4]; res.scanCode=gs1[5].trim(); }
+            else if(s.includes('(')) {
+                let m=s.match(/\(240\)([^()]+)/)||s.match(/\(21\)([^()]+)/); if(m) res.scanCode=m[1].trim();
+                m=s.match(/\(10\)([^()]+)/); if(m) res.batch=m[1].trim();
+                m=s.match(/\(11\)([^()]+)/); if(m) res.mfg=m[1];
+                m=s.match(/\(17\)([^()]+)/); if(m) res.exp=m[1];
+                if(!res.scanCode) res.scanCode=s;
+            }
+            else if(parseRules[len]) {
+                let rule = parseRules[len][0];
+                for(let r of parseRules[len]) { if(masterMap[s.substring(r.mS, r.mS+r.mL).trim().toUpperCase()]) { rule=r; break; } }
+                res.scanCode=s.substring(rule.mS, rule.mS+rule.mL);
+                res.batch=s.substring(rule.bS, rule.bS+rule.bL);
+                if(rule.mgL) res.mfg=s.substring(rule.mgS, rule.mgS+rule.mgL);
+                if(rule.exL) res.exp=s.substring(rule.exS, rule.exS+rule.exL);
+            } else { res.scanCode=s; res.batch="Unknown"; }
+
+            res.scanCode = res.scanCode.trim();
+            res.batch = res.batch.trim().replace(/[^a-zA-Z0-9-]/g,'');
+            let k = res.scanCode.toUpperCase();
+            if(masterMap[k]) { res.sapCode=masterMap[k].sap; res.desc=masterMap[k].desc; }
+            else res.sapCode="Not in Master";
+            res.mfg = formatDate(res.mfg); res.exp = formatDate(res.exp);
+            return res;
+        }
+
+        // --- PROCESS ---
+        const readXlsx = (file) => new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(XLSX.utils.sheet_to_json(XLSX.read(new Uint8Array(e.target.result), {type:'array'}).Sheets[XLSX.read(new Uint8Array(e.target.result), {type:'array'}).SheetNames[0]], {header:1, defval:""}));
+            reader.readAsArrayBuffer(file);
+        });
+
+        async function runMLSIPL() {
+            const fScan = document.getElementById('fileScan').files[0];
+            const fSys = document.getElementById('fileSys').files[0];
+            const cScan = parseInt(document.getElementById('colScan').value);
+            const cCond = parseInt(document.getElementById('colCond').value);
+            const hasHead = document.getElementById('chkScanHeader').checked;
+            
+            if(!fScan || !fSys) { alert("Upload both files"); return; }
+            document.getElementById('btnRun').innerText = "PROCESSING...";
+
+            try {
+                const rawSys = await readXlsx(fSys);
+                const h = rawSys[0].map(x=>String(x).toLowerCase().trim());
+                
+                const ovrQty = document.getElementById('colQtyOverride').value;
+                const ovrMat = document.getElementById('colMatOverride').value;
+                const ovrBatch = document.getElementById('colBatchOverride').value;
+                const ovrPlant = document.getElementById('colPlantOverride').value;
+
+                // Priority check for headers including 'stock', 'unrestricted', 'qty'
+                let iQty = ovrQty ? parseInt(ovrQty) : -1;
+                if(iQty < 0) {
+                    for(let k of configAdv.qtyKeys) {
+                        iQty = h.findIndex(x => x === k || x.includes(k));
+                        if(iQty > -1) break;
+                    }
+                }
+
+                let iMat = ovrMat ? parseInt(ovrMat) : h.findIndex(x=>x.includes('material')||x.includes('item')||x.includes('sku'));
+                let iBatch = ovrBatch ? parseInt(ovrBatch) : h.findIndex(x=>x.includes('batch')||x.includes('lot'));
+                let iPlant = ovrPlant ? parseInt(ovrPlant) : h.findIndex(x=>x.includes('plant')||x.includes('site')||x.includes('wrks'));
+                let iCust = h.findIndex(x=>x.includes('customer')||x.includes('cust'));
+                let iName = h.findIndex(x=>x.includes('name 1')||x.includes('name'));
+
+                if(iMat<0 || iQty<0) throw new Error(`System file missing columns! Found Qty Col: ${iQty}, Mat Col: ${iMat}. Please enter column numbers manually in Overrides.`);
+
+                let inv = [];
+                let totalSysStockCount = 0;
+                for(let i=1; i<rawSys.length; i++) {
+                    let r = rawSys[i];
+                    if(!r[iMat] || String(r[iMat]).trim() === "") continue; // Ignore empty/ghost rows
+                    let q = parseFloat(r[iQty])||0;
+                    totalSysStockCount += q; // True Qty summation
+                    let cCode = iCust>-1 && r[iCust] ? String(r[iCust]).trim() : "-";
+                    let cName = iName>-1 && r[iName] ? String(r[iName]).trim() : "-";
+                    let pl = iPlant>-1 && r[iPlant] ? String(r[iPlant]).trim().toUpperCase() : "-";
+                    
+                    for(let k=0; k<q; k++) inv.push({ mat:String(r[iMat]).trim().toUpperCase(), batch:iBatch>-1?String(r[iBatch]).trim().toUpperCase():"NA", cust:cCode, name:cName, plant:pl, used:false });
+                }
+
+                const rawScan = await readXlsx(fScan);
+                results = [];
+                let stats = { sap: totalSysStockCount, match:0, var:0, scan:0, swap:0, good:0, dmg:0, exp:0 };
+                let startRow = hasHead ? 1 : 0;
+                let today = new Date();
+
+                for(let i=startRow; i<rawScan.length; i++) {
+                    let r = rawScan[i];
+                    let rawStr = r[cScan];
+                    if(!rawStr) continue;
+                    stats.scan++;
+                    
+                    let p = parseBarcode(rawStr);
+                    let condRaw = r[cCond] ? String(r[cCond]).trim().toLowerCase() : "good";
+                    let cond = "Good";
+                    
+                    // FIXED LOGIC: Damage Priority > Expiry Priority
+                    if(condRaw.includes('dam') || condRaw.includes('bad') || condRaw.includes('broken')) { 
+                        cond = "Damage"; 
+                        stats.dmg++; 
+                    } 
+                    else if(p.exp !== "-" && p.exp.length === 10) {
+                        let expDate = new Date(p.exp);
+                        if(expDate < today) { cond="Expired"; stats.exp++; }
+                        else {
+                            let diffMonths = (expDate - today) / (1000 * 60 * 60 * 24 * 30.44);
+                            if(diffMonths < configAdv.shortExp) { cond="Short Exp"; stats.exp++; }
+                            else if(diffMonths < configAdv.nearExp) { cond="Near Exp"; stats.exp++; }
+                            else { stats.good++; }
+                        }
+                    } 
+                    else { 
+                        stats.good++; 
+                    }
+
+                    let status="Variance", sysBatch="-", sysPlant="-", custCode="-", custName="-", rem=msgMap['Variance'], badge="badge-err";
+
+                    if(p.sapCode !== "Not in Master") {
+                        let candidates = inv.filter(x => !x.used && x.mat === p.sapCode);
+                        candidates.sort((a,b) => {
+                            let aBatch = (a.batch === p.batch) ? 1 : 0;
+                            let bBatch = (b.batch === p.batch) ? 1 : 0;
+                            if (aBatch !== bBatch) return bBatch - aBatch;
+                            let pA = configAdv.plantPrio.indexOf(a.plant);
+                            let pB = configAdv.plantPrio.indexOf(b.plant);
+                            if(pA === -1) pA = 999;
+                            if(pB === -1) pB = 999;
+                            return pA - pB;
+                        });
+
+                        let match = candidates[0];
+
+                        if(match) {
+                            match.used = true;
+                            sysBatch = match.batch;
+                            sysPlant = match.plant;
+                            if(custMap[match.cust.toUpperCase()]) custName = custMap[match.cust.toUpperCase()];
+                            else custName = match.name;
+                            custCode = match.cust;
+
+                            if(match.batch === p.batch) {
+                                status = "Matched"; rem = msgMap['Matched']; badge="badge-ok"; stats.match++;
+                            } else {
+                                status = "Batch Mismatch"; rem = msgMap['Batch Mismatch']; badge="badge-warn"; stats.swap++;
+                            }
+                        } else {
+                            let exists = inv.some(x => x.mat === p.sapCode);
+                            rem = exists ? msgMap['Stock Exhausted'] : msgMap['Variance'];
+                            stats.var++;
+                        }
+                    } else { stats.var++; rem = msgMap['Master Missing']; }
+
+                    results.push({ status, badge, cond, raw:rawStr, p, sysBatch, sysPlant, custCode, custName, rem });
+                }
+
+                latestStats = stats;
+                renderTable();
+                updateKPIs(stats);
+                document.getElementById('dashboard').classList.remove('hidden');
+                document.getElementById('btnRun').innerText = "START RECONCILIATION";
+
+            } catch(e) { alert(e.message); document.getElementById('btnRun').innerText = "Retry"; }
+        }
+
+        function updateKPIs(s) {
+            let pvDeducted = 0;
+            let remaining = 0;
+
+            if (activeMode === 'pv') {
+                pvDeducted = s.var;
+                remaining = Math.max(0, s.sap - s.scan);
+            } else {
+                pvDeducted = 0;
+                remaining = Math.max(0, s.sap - (s.match + s.swap));
+            }
+
+            document.getElementById('k-sap').innerText = s.sap;
+            document.getElementById('k-scan').innerText = s.scan;
+            document.getElementById('k-match').innerText = s.match;
+            document.getElementById('k-swap').innerText = s.swap;
+            document.getElementById('k-var').innerText = s.var;
+            document.getElementById('k-pv-deducted').innerText = pvDeducted;
+            document.getElementById('k-remain').innerText = remaining;
+            document.getElementById('k-good').innerText = s.good;
+            document.getElementById('k-dmg').innerText = s.dmg;
+            document.getElementById('k-exp').innerText = s.exp;
+        }
+
+        function filterTable() {
+            const term = document.getElementById('searchBox').value.toLowerCase();
+            const rows = document.getElementById('resBody').getElementsByTagName('tr');
+            for(let row of rows) row.style.display = row.textContent.toLowerCase().includes(term) ? "" : "none";
+        }
+
+        function renderTable() {
+            document.getElementById('resBody').innerHTML = results.map((r, i) => `
+                <tr class="hover:bg-blue-50 border-b">
+                    <td class="p-2 font-bold text-gray-500 text-center text-[10px] border-r">${i + 1}</td>
+                    <td class="p-2"><span class="${r.badge}">${r.status}</span></td>
+                    <td class="p-2 text-xs font-bold ${r.cond.includes('Exp')||r.cond==='Damage'?'text-red-600':''}">${r.cond}</td>
+                    <td class="p-2 text-xs font-mono bg-gray-100">${r.sysPlant}</td>
+                    <td class="p-2 font-mono text-[10px] text-gray-500 truncate max-w-[100px]">${r.raw}</td>
+                    <td class="p-2 font-bold text-blue-700 text-xs">${r.p.scanCode}</td>
+                    <td class="p-2 font-bold text-green-700 text-xs">${r.p.sapCode}</td>
+                    <td class="p-2 text-[10px] truncate max-w-[100px]">${r.p.desc}</td>
+                    <td class="p-2 font-mono text-xs bg-blue-50">${r.p.batch}</td>
+                    <td class="p-2 font-mono text-xs bg-green-50">${r.sysBatch}</td>
+                    <td class="p-2 text-[10px] font-mono">${r.custCode}</td>
+                    <td class="p-2 text-[10px] truncate max-w-[100px]">${r.custName}</td>
+                    <td class="p-2 text-[10px]">${r.p.mfg}</td>
+                    <td class="p-2 text-[10px]">${r.p.exp}</td>
+                    <td class="p-2 text-[10px] italic">${r.rem}</td>
+                </tr>
+            `).join('');
+        }
+
+        let sortDir = true;
+        function sortTable(n) {
+            sortDir = !sortDir;
+            results.sort((a,b) => {
+                let vA = getKeyVal(a,n), vB = getKeyVal(b,n);
+                return (vA < vB ? -1 : 1) * (sortDir ? 1 : -1);
+            });
+            renderTable();
+        }
+        function getKeyVal(r,n) {
+            if(n===0) return r.status; if(n===1) return r.cond; if(n===2) return r.sysPlant;
+            if(n===4) return r.p.scanCode; if(n===5) return r.p.sapCode; 
+            if(n===6) return r.p.desc; if(n===7) return r.p.batch; 
+            if(n===9) return r.custCode; if(n===10) return r.custName; return ""; 
+        }
+
+        // --- NEW: MULTI-SHEET EXPORT ---
+        // --- FULLY FORMATTED MULTI-SHEET EXPORT ---
+function exportData() {
+    if (results.length === 0) { alert("No data to export"); return; }
+    const wb = XLSX.utils.book_new();
+
+    let remainingVal = activeMode === 'pv' 
+        ? Math.max(0, latestStats.sap - latestStats.scan)
+        : Math.max(0, latestStats.sap - (latestStats.match + latestStats.swap));
+    let pvDeductedVal = activeMode === 'pv' ? (latestStats.var + latestStats.excess) : 0;
+    let modeName = activeMode === 'pv' ? "PV Mode (Physical Verification)" : "Consignment Mode";
+
+    // --- STYLE DEFINITIONS (xlsx-js-style) ---
+    const titleStyle = { font: { bold: true, size: 13, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "1E3A8A" } }, alignment: { horizontal: "left" } };
+    const sectionStyle = { font: { bold: true, size: 11, color: { rgb: "1E3A8A" } }, fill: { fgColor: { rgb: "DBEAFE" } } };
+    const headerStyle = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "2563EB" } }, border: { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } }, alignment: { horizontal: "center" } };
+    const cellBorder = { border: { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } } };
+
+    // Helper to apply header styling to row 1 of any json_to_sheet
+    const styleSheetHeaders = (ws, colCount) => {
+        const cols = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for (let i = 0; i < colCount; i++) {
+            const cellRef = cols[i] + "1";
+            if (ws[cellRef]) ws[cellRef].s = headerStyle;
+        }
+    };
+
+    // 1. SUMMARY & KPIS SHEET (Formatted)
+    const summaryRows = [
+        ["MLSIPL RECONCILIATION SUMMARY REPORT", ""],
+        ["Generated On:", new Date().toLocaleString()],
+        ["Validation Mode:", modeName],
+        [],
+        ["STOCK MATCHING KPI OVERVIEW", ""],
+        ["Total System Stock", latestStats.sap],
+        ["Total Scanned", latestStats.scan],
+        ["Matched (Consumed)", latestStats.match],
+        ["Batch Mismatch", latestStats.swap],
+        ["Variance (Unmatched)", latestStats.var],
+        ["Excess Scanned (Over SAP Qty)", latestStats.excess || 0],
+        ["PV Stock Deducted", pvDeductedVal],
+        ["Remaining Stock", remainingVal],
+        [],
+        ["STOCK CONDITION & EXPIRY OVERVIEW", ""],
+        ["Good Condition", latestStats.good],
+        ["Damage", latestStats.dmg],
+        ["Expiry / Near Expiry", latestStats.exp]
+    ];
+
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+    wsSummary['!cols'] = [{ wch: 30 }, { wch: 25 }];
+    if (wsSummary["A1"]) wsSummary["A1"].s = titleStyle;
+    if (wsSummary["B1"]) wsSummary["B1"].s = titleStyle;
+    ["A5", "B5", "A15", "B15"].forEach(ref => { if (wsSummary[ref]) wsSummary[ref].s = sectionStyle; });
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Summary & KPIs");
+
+    // 2. RECON_RESULT SHEET (Formatted)
+    const reconData = results.map((r, i) => ({
+        SN: i + 1, Status: r.status, Condition: r.cond, Plant: r.sysPlant,
+        Raw: r.raw, ScanCode: r.p.scanCode, SAPCode: r.p.sapCode, Desc: r.p.desc,
+        PhyBatch: r.p.batch, SysBatch: r.sysBatch, 
+        CustCode: r.custCode, CustName: r.custName, Remarks: r.rem, Mfg: r.p.mfg, Exp: r.p.exp
+    }));
+    const wsResults = XLSX.utils.json_to_sheet(reconData);
+    wsResults['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 12 }, { wch: 10 }, { wch: 25 }, { wch: 18 }, { wch: 18 }, { wch: 35 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 25 }, { wch: 12 }, { wch: 12 }, { wch: 25 }];
+    styleSheetHeaders(wsResults, 15);
+    XLSX.utils.book_append_sheet(wb, wsResults, "Recon_Result");
+
+    // 3. REMAINING_STOCK SHEET (Formatted + Details)
+    let remMap = {};
+    globalInv.filter(x => !x.used).forEach(x => {
+        let key = `${x.mat}|${x.batch}|${x.plant}|${x.cust}`;
+        if (!remMap[key]) {
+            remMap[key] = {
+                SAPCode: x.mat,
+                Batch: x.batch,
+                Plant: x.plant,
+                CustCode: x.cust,
+                CustName: x.name,
+                RemainingQty: 0
+            };
+        }
+        remMap[key].RemainingQty++;
+    });
+    const remainingData = Object.values(remMap).map((item, idx) => ({
+        SN: idx + 1,
+        SAPCode: item.SAPCode,
+        Batch: item.Batch,
+        Plant: item.Plant,
+        CustCode: item.CustCode,
+        CustName: item.CustName,
+        RemainingQty: item.RemainingQty
+    }));
+    if (remainingData.length > 0) {
+        const wsRem = XLSX.utils.json_to_sheet(remainingData);
+        wsRem['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 15 }, { wch: 10 }, { wch: 15 }, { wch: 30 }, { wch: 15 }];
+        styleSheetHeaders(wsRem, 7);
+        XLSX.utils.book_append_sheet(wb, wsRem, "Remaining_Stock");
+    }
+
+    // 4. EXCESS_STOCK SHEET (Formatted + Details)
+    const excessData = results.filter(r => r.status === 'Excess').map((r, i) => ({
+        SN: i + 1, Status: r.status, Condition: r.cond, SAPCode: r.p.sapCode,
+        Desc: r.p.desc, PhyBatch: r.p.batch, Plant: r.sysPlant, Remarks: r.rem
+    }));
+    if (excessData.length > 0) {
+        const wsExc = XLSX.utils.json_to_sheet(excessData);
+        wsExc['!cols'] = [{ wch: 6 }, { wch: 12 }, { wch: 12 }, { wch: 20 }, { wch: 35 }, { wch: 15 }, { wch: 10 }, { wch: 30 }];
+        styleSheetHeaders(wsExc, 8);
+        XLSX.utils.book_append_sheet(wb, wsExc, "Excess_Stock");
+    }
+
+    // 5. DAMAGE_REPORT SHEET (Formatted)
+    const damageData = results.filter(r => r.cond === 'Damage').map((r, i) => ({
+        SN: i + 1, Status: r.status, SAPCode: r.p.sapCode, Desc: r.p.desc,
+        PhyBatch: r.p.batch, Plant: r.sysPlant, Remarks: r.rem
+    }));
+    if (damageData.length > 0) {
+        const wsDmg = XLSX.utils.json_to_sheet(damageData);
+        wsDmg['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 20 }, { wch: 35 }, { wch: 15 }, { wch: 10 }, { wch: 30 }];
+        styleSheetHeaders(wsDmg, 7);
+        XLSX.utils.book_append_sheet(wb, wsDmg, "Damage_Report");
+    }
+
+    // 6. EXPIRY_REPORT SHEET (Formatted)
+    const expiryData = results.filter(r => r.cond.includes('Exp')).map((r, i) => ({
+        SN: i + 1, Status: r.status, Condition: r.cond, SAPCode: r.p.sapCode,
+        Desc: r.p.desc, PhyBatch: r.p.batch, ExpiryDate: r.p.exp, Remarks: r.rem
+    }));
+    if (expiryData.length > 0) {
+        const wsExp = XLSX.utils.json_to_sheet(expiryData);
+        wsExp['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 15 }, { wch: 20 }, { wch: 35 }, { wch: 15 }, { wch: 15 }, { wch: 30 }];
+        styleSheetHeaders(wsExp, 8);
+        XLSX.utils.book_append_sheet(wb, wsExp, "Expiry_Report");
+    }
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const modeTag = activeMode === 'pv' ? 'PV' : 'Consignment';
+    XLSX.writeFile(wb, `MLSIPL_Report_${modeTag}_v76.1_${timestamp}.xlsx`);
+}
+
+        function runDoctor() {
+            const v = document.getElementById('testInput').value;
+            if(!v) return;
+            const p = parseBarcode(v);
+            document.getElementById('doctorRes').innerHTML = `
+                <div>LEN: ${v.length}</div><div>SCAN: ${p.scanCode}</div><div>BATCH: ${p.batch}</div>
+                <div>SAP: ${p.sapCode}</div><div>MFG: ${p.mfg}</div><div>EXP: ${p.exp}</div>
+            `;
+            document.getElementById('doctorRes').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
